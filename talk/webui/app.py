@@ -11,6 +11,9 @@ from talk.store import Store
 from talk.webui.api import Api
 
 STATIC = Path(__file__).resolve().parent / "static"
+ICON = Path(__file__).resolve().parents[2] / "assets" / "suda100.ico"   # tools/make_icon.py로 그린다
+# 작업 표시줄에서 '파이썬'이 아니라 수다백단 아이콘으로 따로 보이게 하는 이름
+APP_ID = "Suda100.App"
 # 창이 뜨는 순간 흰 화면이 번쩍이지 않게, 테마의 --bg 색으로 창 바탕을 칠해 둔다 (tokens.css와 같은 값)
 WINDOW_BG = {"light": "#F7F3EA", "dark": "#171B2A"}
 
@@ -32,11 +35,21 @@ def resolved_theme(theme: str) -> str:
     return "dark" if windows_prefers_dark() else "light"
 
 
+def set_app_id() -> None:
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    except (AttributeError, OSError):
+        pass   # Windows가 아니면 할 일 없음
+
+
 def run() -> None:
     if already_running():
         return
     import webview
 
+    set_app_id()
     services = Services(store=Store(DATA_DIR), settings=load_settings(),
                         llm_factory=lambda s: GeminiLLM(s.api_key, s.model))
     api = Api(services)
@@ -61,4 +74,4 @@ def run() -> None:
             threading.Thread(target=api._startup_jobs, daemon=True).start()
 
     window.events.loaded += on_loaded
-    webview.start(gui="edgechromium", http_server=True)
+    webview.start(gui="edgechromium", http_server=True, icon=str(ICON) if ICON.exists() else None)
