@@ -729,7 +729,7 @@ class Api:
             threading.Thread(target=self._rank_refresh, args=(live,), daemon=True).start()
         ready = bool(self._services.speech_enabled and self._has_mic and self._transcriber
                      and self._transcriber.ready)
-        out = {"done": done, "goal": goal, "mic_ready": ready}
+        out = {"done": done, "goal": goal, "mic_ready": ready, "chat_seconds": live}
         if conv is not None and self._promo is not None:
             out["promo"] = self._promo_live(conv)
             out["promo_done"] = self._promo_check(conv)

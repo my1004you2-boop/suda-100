@@ -633,3 +633,60 @@ a.box-line:hover { text-decoration: underline; }
   .promo-meters { gap: 12px; }
   .result-card { padding: 28px 20px; }
 }
+
+/* ----- 커스텀 페르소나 (시안 4-1 ~ 4-5) ----- */
+.persona-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, 380px); gap: 24px; align-items: start; }
+.persona-form { display: flex; flex-direction: column; gap: 22px; }
+.persona-form .field + .field { margin-top: 0; }
+.persona-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+.chip-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
+.persona-side { display: flex; flex-direction: column; gap: 16px; position: sticky; top: 0; }
+.preview-row { display: flex; gap: 12px; align-items: flex-start; }
+.preview-bubble {
+  flex: 1; min-width: 0; padding: 14px 16px; border-radius: 18px; background: var(--surface2);
+  font-size: 16px; line-height: 1.55; color: var(--text);
+}
+.preview-bubble .small { margin-top: 6px; }
+.avatar.persona-av { background: var(--persona); color: var(--onpersona); }
+.center { text-align: center; }
+.mode-btn.persona { border-color: var(--persona); background: var(--personatint); color: var(--persona); }
+.mode-row-wrap { display: flex; align-items: center; gap: 4px; border-radius: var(--r-card-sm); }
+.mode-row-wrap.current { background: var(--brandtint); }
+.mode-row-wrap .mode-row { flex: 1; min-width: 0; }
+.mode-row-wrap .mode-row:hover { background: var(--surface2); }
+.mode-edit {
+  flex: none; min-height: var(--touch); min-width: var(--touch); padding: 0 10px; border: 0; background: transparent;
+  color: var(--sub); font-size: 13px; border-radius: var(--r-btn);
+}
+.mode-edit:hover { background: var(--surface2); color: var(--text); }
+
+/* 대화를 마칠 때 묻는 창 (시안 4-3 · 4-4) */
+.scrim {
+  position: fixed; inset: 0; z-index: 50; background: var(--scrim);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.modal {
+  width: min(560px, 100%); max-height: calc(100vh - 40px); overflow-y: auto;
+  background: var(--surface); color: var(--text); border-radius: var(--r-card); padding: 32px;
+  display: flex; flex-direction: column; gap: 14px; box-shadow: 0 20px 48px color-mix(in srgb, var(--deep) 25%, transparent);
+}
+.modal-title { font-size: 24px; font-weight: 800; margin: 0; }
+.modal p { margin: 0; }
+.choice {
+  display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; min-height: var(--touch);
+  padding: 16px 18px; border: 1.5px solid var(--border2); border-radius: var(--r-card-sm);
+  background: var(--surface); color: var(--text); font-size: 16px;
+}
+.choice span { font-size: 14px; color: var(--sub); }
+.choice:hover { background: var(--surface2); }
+.choice.on { border: 2px solid var(--text); background: var(--brandtint); }
+.choice.on span { color: var(--text2); }
+.modal-back { align-self: center; text-decoration: underline; margin-top: 6px; }
+.modal-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.modal-actions .btn { flex: 1; }
+
+@media (max-width: 900px) {
+  .persona-layout, .persona-row { grid-template-columns: minmax(0, 1fr); }
+  .persona-side { position: static; }
+  .modal { padding: 22px; }
+}

@@ -84,6 +84,103 @@ export async function startChat(mode, { firstText = null, viaVoice = false, prac
   else if (!st.chat.messages.length) openConversation();
 }
 
+/**
+ * 커스텀 페르소나로 대화 시작 (시안 4-1 → 4-2). pid = 저장한 프리셋, values = 만들기 화면 값,
+ * opening = 미리보기로 받은 첫마디 (있으면 그대로 쓴다). 시작하면 true.
+ */
+export async function startCustom(pid = null, values = null, opening = null, { firstText = null, viaVoice = false } = {}) {
+  if (st.chat) {
+    toast("진행 중인 대화를 먼저 끝내 주세요", { actions: [{ label: "대화로 가기", run: () => goTo("chat") }] });
+    return false;
+  }
+  if (st.starting) return false;
+  st.starting = true;
+  drawControls();
+  let r;
+  try {
+    r = await call("start_custom", values, pid, opening);
+  } finally {
+    st.starting = false;
+    drawControls();
+  }
+  if (r.need_key) {
+    toast(r.error, { error: true });
+    goTo("settings", { needKey: true });
+    return false;
+  }
+  if (r.error) {
+    toast(r.error, { error: true });
+    return false;
+  }
+  st.chat = r.chat;
+  st.openError = null;
+  startTimer();
+  onActiveChange(true);
+  goTo("chat");
+  if (firstText) send(firstText, viaVoice);
+  else if (!st.chat.messages.length) openConversation();
+  return true;
+}
+
+// 커스텀 페르소나 대화를 마칠 때 (시안 4-3 → 4-4): 또 쓸지 묻고, 쓰면 이름을 정해 저장.
+// {keep, name} 또는 null(대화로 돌아가기)
+function askKeepPersona(persona) {
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const box = h("div", { class: "modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "keep-title" });
+    const scrim = h("div", { class: "scrim" }, box);
+    const minutes = Math.floor(((st.goalLive || 0)) / 60);
+    const close = (value) => {
+      document.removeEventListener("keydown", onKey);
+      scrim.remove();
+      if (prevFocus && prevFocus.focus) prevFocus.focus();
+      resolve(value);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") close(null);
+      if (e.key === "Tab") {   // 창 안에서만 돈다
+        const f = [...box.querySelectorAll("button, input")].filter((x) => !x.disabled);
+        if (!f.length) return;
+        const [first, last] = [f[0], f[f.length - 1]];
+        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    };
+    function step1() {
+      const once = h("button", { class: "choice", onclick: () => close({ keep: false }) },
+        h("b", { text: "아니요, 이번만 쓸게요 (일회용)" }), h("span", { text: "페르소나는 지우고, 대화 기록과 리포트는 남아요" }));
+      const again = h("button", { class: "choice on", onclick: step2 },
+        h("b", { text: "네, 또 쓸래요" }), h("span", { text: "다음 단계에서 이름을 정해 프리셋으로 저장해요" }));
+      fill(box,
+        h("div", { class: "small sub strong", text: "대화를 마쳤어요 · 1 / 2" }),
+        h("h2", { id: "keep-title", class: "modal-title", text: "이 페르소나와 또 대화할까요?" }),
+        h("p", {}, h("b", { text: persona.name }), ` · ${persona.who}${minutes ? ` · ${minutes}분 대화` : ""}`),
+        once, again,
+        h("button", { class: "link-btn modal-back", text: "대화로 돌아가기", onclick: () => close(null) }));
+      again.focus();
+    }
+    function step2() {
+      const name = h("input", { class: "input big", value: /^커스텀\s*\d+$/.test(persona.name) ? "" : persona.name,
+        placeholder: persona.name, maxlength: 30, "aria-label": "프리셋 이름" });
+      name.addEventListener("keydown", (e) => { if (e.key === "Enter") close({ keep: true, name: name.value.trim() }); });
+      fill(box,
+        h("div", { class: "small sub strong", text: "2 / 2" }),
+        h("h2", { id: "keep-title", class: "modal-title", text: "프리셋으로 저장할까요?" }),
+        h("p", { text: "저장하면 다음 대화부터 모드 목록에서 바로 고를 수 있어요" }),
+        h("label", { class: "field" }, h("span", { class: "field-label", text: "프리셋 이름" }), name),
+        h("p", { class: "small sub", text: `이름을 비워 두면 "${persona.name}"로 저장돼요` }),
+        h("div", { class: "modal-actions" },
+          h("button", { class: "btn outline big", text: "저장 안 하고 마치기", onclick: () => close({ keep: false }) }),
+          h("button", { class: "btn brand big", text: "저장하고 마치기", onclick: () => close({ keep: true, name: name.value.trim() }) })),
+        h("p", { class: "small sub center", text: "저장하지 않으면 이 페르소나는 사라져요" }));
+      name.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    document.body.append(scrim);
+    step1();
+  });
+}
+
 /** 승급전 시작 (시안 5-1 → 5-2). AI가 역할대로 먼저 말을 건다. */
 export async function startPromo({ voice = false } = {}) {
   if (st.chat) {
@@ -154,6 +251,7 @@ async function tick(seconds) {
   try {
     const r = await call("tick", seconds, !document.hidden);
     st.goal = { done: r.done, goal: r.goal };
+    st.goalLive = r.chat_seconds || 0;
     st.micReady = r.mic_ready;
     drawTime();
     drawMic();
@@ -225,7 +323,11 @@ async function send(text = null, viaVoice = false) {
     autoGrow();
   }
   if (!text) return;
-  if (!st.chat) return startChat(ui ? ui.mode : "daily", { firstText: text, viaVoice });   // 모드를 안 고르고 입력하면 바로 시작
+  if (!st.chat) {   // 모드를 안 고르고 입력하면 바로 시작 (방금 저장한 커스텀이 골라져 있으면 그걸로)
+    const mode = ui ? ui.mode : "daily";
+    if (mode.startsWith("custom:")) return startCustom(mode.slice(7), null, null, { firstText: text, viaVoice });
+    return startChat(mode, { firstText: text, viaVoice });
+  }   // 모드를 안 고르고 입력하면 바로 시작
   if (st.sending || st.opening) return;
   st.sending = true;
   st.pendingText = text;
@@ -274,6 +376,13 @@ async function send(text = null, viaVoice = false) {
 /** 대화를 끝낸다. next가 있으면 리포트 화면 대신 그걸 한다 (모드 바꾸기). */
 async function endChat(next = null) {
   if (!st.chat || st.sending || st.ending) return;
+  let personaChoice = null;
+  const p = st.chat.persona;
+  if (p && !p.saved && st.chat.messages.some((m) => m.role === "user")) {
+    personaChoice = await askKeepPersona(p);
+    if (!personaChoice) return;   // 대화로 돌아가기
+  }
+  if (!st.chat) return;
   st.ending = true;
   stopTimer();
   drawControls();
@@ -283,7 +392,7 @@ async function endChat(next = null) {
   }
   let r = { go: "home" };
   try {
-    r = await call("end_chat");
+    r = await call("end_chat", personaChoice);
   } finally {
     st.chat = null;
     st.ending = false;
@@ -291,6 +400,7 @@ async function endChat(next = null) {
     st.openError = null;
     onActiveChange(false);
   }
+  if (r.saved_persona) toast(`"${r.saved_persona}"를 저장했어요 · 다음 대화부터 바로 고를 수 있어요`, { ok: true, ms: 7000 });
   if (next) {
     if (r.go === "daily") toast("지난 대화는 일일 리포트에 저장했어요", { ok: true });
     return next();
@@ -345,6 +455,11 @@ function appendMessage(msg) {
   const el = renderMessage(msg, { onSpeak: st.speech ? speak : null, onSave: saveSentence,
     saved: Boolean(msg.autosaved) });
   const promo = st.chat && st.chat.promo;
+  const persona = st.chat && st.chat.persona;
+  if (persona && msg.role === "ai") {
+    const av = el.querySelector(".avatar");
+    if (av) { av.textContent = persona.initials; av.classList.add("persona-av"); }
+  }
   const avatar = promo && msg.role === "ai" && promo.role_ko ? el.querySelector(".avatar") : null;
   if (avatar) {   // 승급전: AI가 맡은 역할 이름표
     avatar.textContent = promo.role_ko;
@@ -461,15 +576,24 @@ function autoGrow() {
 }
 
 // 모드 고르기 창 (시안 3-1). 고르면 바로 대화를 시작한다.
-function modePopover(data, onClose, { current = data.default, onPick = startChat, note = null } = {}) {
+function modePopover(data, onClose, { current = data.default, onPick = startChat, onCustom = (id) => startCustom(id),
+  note = null } = {}) {
   const row = (m) => h("button", { class: "mode-row" + (m.id === current ? " current" : ""), role: "menuitem",
     "aria-current": m.id === current ? "true" : null, onclick: () => { onClose(); onPick(m.id); } },
   h("span", { class: "mode-row-text" }, h("span", { class: "mode-row-name", text: m.label }),
     h("span", { class: "mode-row-desc", text: m.topic ? `${m.desc} · 오늘: ${m.topic}` : m.desc })),
   m.recommended ? h("span", { class: "badge persona", text: "오늘의 추천" })
     : m.default ? h("span", { class: "badge persona", text: "기본" }) : null);
+  const customRow = (m) => h("div", { class: "mode-row-wrap" + (m.id === current ? " current" : "") },
+    h("button", { class: "mode-row" + (m.badge === "방금 저장" ? " fresh" : ""), role: "menuitem",
+      "aria-current": m.id === current ? "true" : null, onclick: () => { onClose(); onCustom(m.id); } },
+    h("span", { class: "mode-row-text" }, h("span", { class: "mode-row-name", text: m.label }),
+      h("span", { class: "mode-row-desc", text: m.desc })),
+    h("span", { class: "badge persona", text: m.badge })),
+    h("button", { class: "mode-edit", text: "수정", "aria-label": `${m.label} 고치기·지우기`,
+      onclick: () => { onClose(); goTo("persona", { id: m.id }); } }));
   const custom = data.custom.length
-    ? data.custom.map(row)
+    ? data.custom.map(customRow)
     : h("p", { class: "mode-empty", text: "나만의 대화 상대를 만들어 연습해 보세요" });
   return h("div", { class: "mode-pop", role: "menu", "aria-label": "대화 모드" },
     note ? h("p", { class: "mode-note", text: note }) : null,
@@ -478,8 +602,7 @@ function modePopover(data, onClose, { current = data.default, onPick = startChat
     h("div", { class: "mode-divider" }),
     h("div", { class: "mode-sec persona", text: "내 커스텀" }),
     custom,
-    h("button", { class: "mode-new", text: "+ 새 커스텀 만들기",
-      onclick: () => toast("커스텀 대화 상대 만들기는 다음 업데이트에서 열려요") }));
+    h("button", { class: "mode-new", text: "+ 새 커스텀 만들기", onclick: () => { onClose(); goTo("persona"); } }));
 }
 
 function composer(modeLabel, { picker = false, onToggle = null } = {}) {
@@ -519,11 +642,10 @@ function renderPicker(root, voice = false) {
   const onKey = (e) => { if (e.key === "Escape" && open) setOpen(false); };
   document.addEventListener("keydown", onKey);
 
+  const intro = h("p", {}, "모드를 고르면 AI가 먼저 말을 걸어요. 고르지 않고 입력하면 ", h("b", { text: "일상 대화" }), "로 시작해요");
   root.append(h("div", { class: "screen fill" },
     h("div", { class: "chat-head" }, h("h1", { class: "title", text: "대화" }), h("span", { class: "spacer" }), time),
-    h("div", { class: "chat-intro" },
-      h("h2", { text: "어떤 모드로 이야기할까요?" }),
-      h("p", {}, "모드를 고르면 AI가 먼저 말을 걸어요. 고르지 않고 입력하면 ", h("b", { text: "일상 대화" }), "로 시작해요")),
+    h("div", { class: "chat-intro" }, h("h2", { text: "어떤 모드로 이야기할까요?" }), intro),
     alert, popHost, comp.el));
 
   const mine = { input: comp.input, sendBtn: comp.sendBtn, mic: comp.mic, time, alert, alertJob: null, mode: "daily" };
@@ -532,8 +654,17 @@ function renderPicker(root, voice = false) {
     if (ui !== mine) return;
     st.goal = data.goal;
     mine.mode = data.default;
+    let current = data.default;
+    const fresh = data.custom.find((m) => m.badge === "방금 저장");
+    if (fresh) {   // 방금 저장한 프리셋 (시안 4-5): 골라 둔 채로 보여 준다
+      mine.mode = `custom:${fresh.id}`;
+      current = fresh.id;
+      comp.modeBtn.textContent = `${fresh.label} ▲`;
+      comp.modeBtn.classList.add("persona");
+      fill(intro, "저장한 커스텀 페르소나는 모드 목록 아래쪽에 모여 있어요. 입력하면 ", h("b", { text: fresh.label }), "로 시작해요");
+    }
     drawTime();
-    fill(popHost, modePopover(data, () => setOpen(false)));
+    fill(popHost, modePopover(data, () => setOpen(false), { current }));
   });
   drawControls();
   if (voice && comp.mic) {   // 홈의 '음성으로 대화하기': 마이크 버튼으로 안내
@@ -580,7 +711,9 @@ export function render(root, ctx = {}) {
     fill(popHost, h("div", { class: "mode-pop" }, h("div", { class: "md-loading" }, h("span", { class: "spinner" }))));
     call("modes").then((data) => {
       if (!popOpen) return;
-      fill(popHost, modePopover(data, () => setPop(false), { current: st.chat && st.chat.mode, onPick: switchMode,
+      fill(popHost, modePopover(data, () => setPop(false), {
+        current: st.chat && (st.chat.persona ? st.chat.persona.id : st.chat.mode), onPick: switchMode,
+        onCustom: (id) => { if (!st.chat || !st.chat.persona || st.chat.persona.id !== id) endChat(() => startCustom(id)); },
         note: "다른 모드를 고르면 지금 대화를 끝내고(리포트에 저장) 새 모드로 시작해요" }));
     });
   }
@@ -591,11 +724,13 @@ export function render(root, ctx = {}) {
 
   const promo = st.chat.promo ? promoHeader(st.chat.promo) : null;
   if (promo) comp.modeBtn.hidden = true;   // 승급전 중에는 모드를 바꾸지 않는다
+  if (st.chat.persona) comp.modeBtn.classList.add("persona");
   root.append(h("div", { class: "screen fill" },
     promo ? promo.el : h("div", { class: "chat-head" },
       h("h1", { class: "title", text: "대화" }),
-      h("span", { class: "badge brand", text: st.chat.mode_label }),
-      st.chat.topic ? h("span", { class: "chat-topic", text: st.chat.topic }) : null,
+      st.chat.persona ? h("span", { class: "badge persona", text: `${st.chat.persona.name} · ${st.chat.persona.who}` })
+        : h("span", { class: "badge brand", text: st.chat.mode_label }),
+      st.chat.topic && !st.chat.persona ? h("span", { class: "chat-topic", text: st.chat.topic }) : null,
       h("span", { class: "chat-hint", text: HINT }),
       h("span", { class: "spacer" }), time, endBtn),
     alert, scroll, h("div", { class: "composer-wrap" }, popHost, comp.el)));

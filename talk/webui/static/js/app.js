@@ -15,6 +15,7 @@ import * as quiz from "./screens/quiz.js";
 import * as dict from "./screens/dict.js";
 import * as rank from "./screens/rank.js";
 import * as promo from "./screens/promo.js";
+import * as persona from "./screens/persona.js";
 
 const NAV = [
   ["home", "홈"], ["chat", "대화"], ["daily", "일일 리포트"], ["weekly", "주간 리포트"],
@@ -22,7 +23,7 @@ const NAV = [
 ];
 
 const SCREENS = {
-  home, chat, daily, weekly, history, settings, welcome, profile, vocab, quiz, dict, rank,
+  home, chat, daily, weekly, history, settings, welcome, profile, vocab, quiz, dict, rank, persona,
   promo: promo.prep, promo_result: promo.result,
 };
 
@@ -31,7 +32,7 @@ const NEEDS_PROFILE = ["home", "chat"];
 // 사이드바 없이 가운데에 보여 주는 화면
 const isBare = (name, p) => name === "welcome" || (name === "profile" && Boolean(p.onboarding));
 // 사이드바에서 어떤 메뉴를 켤지 (메뉴에 없는 화면)
-const NAV_OF = { profile: "settings", welcome: "home", quiz: "vocab", rank: "home", promo: "home", promo_result: "home" };
+const NAV_OF = { profile: "settings", welcome: "home", quiz: "vocab", rank: "home", promo: "home", promo_result: "home", persona: "chat" };
 
 const main = document.getElementById("main");
 const shell = document.querySelector(".shell");
