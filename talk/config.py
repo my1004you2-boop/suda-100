@@ -24,6 +24,10 @@ class Settings:
     auto_read: bool = False
     mic_device: int | None = None
     whisper_model: str = "base.en"
+    theme: Literal["light", "dark", "system"] = "system"   # 화면 테마. system은 Windows 설정을 따른다
+
+
+THEMES = ("light", "dark", "system")
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> Settings:
@@ -34,7 +38,10 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
     if not isinstance(raw, dict):
         return Settings()
     known = {f.name for f in fields(Settings)}
-    return Settings(**{k: v for k, v in raw.items() if k in known})
+    s = Settings(**{k: v for k, v in raw.items() if k in known})
+    if s.theme not in THEMES:
+        s.theme = "system"
+    return s
 
 
 def save_settings(s: Settings, path: Path = SETTINGS_PATH) -> None:
