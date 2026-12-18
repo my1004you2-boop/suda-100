@@ -53,8 +53,10 @@ def _parse_turn(data: dict) -> TurnResult:
 
 class Conversation:
     def __init__(self, llm: LLM, store: Store, plan: DayPlan, mode: str, memory: dict, now=datetime.now,
-                 level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None):
+                 level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
+                 stage: str | None = None, mix: dict | None = None):
         self.level = level
+        self.stage, self.mix = stage, mix
         self.profile = profile
         self.practice = [p.strip() for p in practice or [] if p and p.strip()][:MAX_PRACTICE]
         self.llm, self.store, self.plan, self.mode, self.memory, self.now = llm, store, plan, mode, memory, now
@@ -74,7 +76,7 @@ class Conversation:
 
     def _system(self) -> str:
         return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level,
-                                   self.profile, self.practice)
+                                   self.profile, self.practice, self.stage, self.mix)
 
     def _question_streak(self) -> int:
         n = 0

@@ -91,7 +91,7 @@ STYLE_TEXT = {
 }
 
 
-# 대화 수준: 주간 평가 때마다 조금씩 오른다 (reports.next_level)
+# 대화 수준: 단(랭크)이 오를수록 조금씩 오른다 (rank.level_of)
 LEVEL_GUIDES = [
     (2.0, "Very common everyday words and short, simple sentences only a little longer than the user's. "
           "Avoid idioms and slang. Speak clearly."),
@@ -108,7 +108,7 @@ LEVEL_GUIDES = [
 
 def level_guide(level: float) -> str:
     guide = next(text for upper, text in LEVEL_GUIDES if level < upper)
-    return (f"CONVERSATION LEVEL {level:.1f} / 10 (raised gradually week by week): {guide} "
+    return (f"CONVERSATION LEVEL {level:.1f} / 10 (raised gradually as the user ranks up): {guide} "
             "If the user seems lost, simplify for a turn.")
 
 
@@ -141,8 +141,24 @@ def profile_text(profile: dict | None) -> str:
     return ("USER PROFILE: " + " ".join(lines)) if lines else ""
 
 
+STAGE_TEXT = {"colloquial": "everyday spoken English (casual contractions, phrasal verbs)",
+              "slang": "current casual slang young native speakers use with friends",
+              "idiom": "idioms and figurative expressions natives use at work and in small talk"}
+
+
+def stage_guide(stage: str | None, mix: dict | None) -> str:
+    """표현 단계: 잠그지 않고 비중만. 대화 속 표현과 alt(이렇게도 말해요) 고르기에 쓴다."""
+    if stage not in STAGE_TEXT or not mix:
+        return ""
+    share = ", ".join(f"{STAGE_TEXT[k].split(' (')[0]} {v}%" for k, v in mix.items() if k in STAGE_TEXT)
+    return (f"EXPRESSION STAGE: the user is now learning {STAGE_TEXT[stage]}. In your own lines and when you pick "
+            f"alt, lean toward this mix of expressions: {share}. Keep it natural; don't force them, and never "
+            "use crude or offensive slang.")
+
+
 def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_streak: int,
-                        level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None) -> str:
+                        level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
+                        stage: str | None = None, mix: dict | None = None) -> str:
     topic = plan.topics.get(mode, "")
     targets = memory.get("mistakes", {})
     target_lines = [f"- \"{targets[k]['native']}\" (instead of \"{targets[k]['original']}\")"
@@ -155,6 +171,7 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "Talk like a real person, not a teacher. Never lecture. Never rush them. Never mention scores, levels or "
         "tests.",
         level_guide(level),
+        stage_guide(stage, mix),
         profile_text(profile),
         "MODE: " + MODE_TEXT[mode].format(topic=topic, verb=plan.verb, patterns=", ".join(plan.patterns)),
         "STYLE: " + STYLE_TEXT[plan.style],

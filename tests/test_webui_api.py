@@ -48,7 +48,7 @@ def test_home_shows_modes_goal_and_week(make_api):
     home = api.home()
     assert [m["id"] for m in home["modes"]] == ["daily", "business", "verb", "pattern"]
     assert home["selected"] == home["recommended"]
-    assert home["greeting"] == "좋은 아침이에요"
+    assert home["greeting"] == "오늘도 한 문장부터"
     assert home["goal"] == {"done": 0, "goal": 20}
     assert [d["today"] for d in home["week"]] == [True] + [False] * 6  # 12/14는 월요일
 
@@ -171,7 +171,7 @@ def test_onboarding_until_profile_saved(make_api):
     assert out["exists"] and out["values"]["goals"] == ["여행", "내 목표"]
     assert api.boot()["needs_onboarding"] is False
     assert api._services.settings.daily_goal_min == 30   # 하루 목표는 settings에 (눈치백단이 읽음)
-    assert api.home()["greeting"] == "도연님, 좋은 아침이에요"
+    assert api.home()["greeting"] == "도연님, 오늘도 한 문장부터"
 
 
 def test_profile_goes_to_conversation(make_api):
@@ -343,3 +343,46 @@ def test_start_chat_with_practice(make_api):
     assert api.chat_state()["chat"]["topic"] == "표현 연습 · make plans"
     api.opening()
     assert "make plans" in api.fake.calls[0][0]
+
+
+def test_home_rank_quests_and_review(make_api):
+    api = make_api()
+    home = api.home()
+    assert home["rank"]["rank"] == 1 and home["rank"]["tier"]["name"] == "아이언"
+    assert home["rank"]["promo_at"] == 10 and home["rank"]["left"] == 9
+    assert [b["n"] for b in home["bars"]] == list(range(1, 13))
+    assert home["bars"][0]["state"] == "me" and home["bars"][1]["state"] == "next" and home["bars"][9]["promo"]
+    assert [q["id"] for q in home["quests"]] == ["chat", "quiz", "expr"] and home["quests_done"] == 0
+    assert home["review"]["count"] == 0 and home["quote"]
+    json.dumps(api.rank_guide(), ensure_ascii=False)
+
+
+def test_quiz_answers_count_for_the_daily_quiz_quest(make_api):
+    from talk import vocab
+    api = make_api()
+    for t in ("make plans", "figure out", "hang out"):
+        vocab.add(api._services.store, t, datetime(2026, 12, 1), meaning_ko="뜻 " + t)
+    qs = api.quiz_start(5)["questions"]
+    assert 1 <= len(qs) <= 5
+    for _ in range(5):
+        api.quiz_answer(qs[0]["item_id"], True)
+    quiz_q = api.home()["quests"][1]
+    assert quiz_q["done"] and quiz_q["correct"] == 5
+
+
+def test_using_todays_expression_in_chat_checks_the_quest(make_api):
+    from talk import expressions
+    api = make_api([OPENING, turn()])
+    expr = expressions.peek_expression(api._services.store, TODAY, "colloquial")["text"]
+    api.start_chat("daily")
+    api.opening()
+    out = api.send(f"Let's {expr} tomorrow")
+    assert out["expr_used"] == expr
+    assert api.home()["quests"][2]["done"]
+
+
+def test_chat_level_and_stage_come_from_rank(make_api):
+    api = make_api([OPENING])
+    api.start_chat("daily")
+    assert api._conv.level == 1.0 and api._conv.stage == "colloquial"
+    assert "EXPRESSION STAGE" in api._conv._system()

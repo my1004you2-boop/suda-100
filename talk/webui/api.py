@@ -10,7 +10,7 @@ import traceback
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
-from talk import expressions, quiz, rules, vocab
+from talk import expressions, quiz, rank, rules, vocab
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
 from talk.dictionary import Dictionary
@@ -56,14 +56,17 @@ STT_FAIL = "음성을 글자로 바꾸지 못했어요."
 STT_EMPTY = "잘 못 알아들었어요. 다시 말해 주세요."
 OTHER_FAIL = "잠시 후 다시 시도해 주세요."
 NO_KEY = "Gemini API 키를 먼저 넣어 주세요"
-
-
-def greeting_text(now: datetime) -> str:
-    if 5 <= now.hour < 11:
-        return "좋은 아침이에요"
-    if 11 <= now.hour < 17:
-        return "좋은 오후예요"
-    return "좋은 저녁이에요"
+QUOTES = [
+    "The limits of my language mean the limits of my world.",
+    "One language sets you in a corridor for life. Two languages open every door along the way.",
+    "Practice makes progress, not perfect.",
+    "You don't have to be great to start, but you have to start to be great.",
+    "A different language is a different vision of life.",
+    "Small steps every day add up to big results.",
+    "Mistakes are proof that you are trying.",
+]
+BAR_COUNT = 12   # 홈 단 막대 수: 지금 티어 10단 + 다음 티어 2단
+REVIEW_SHOW = 2
 
 
 def date_title(iso: str) -> str:
@@ -116,6 +119,7 @@ class Api:
         self._recording = False
         self._lock = threading.Lock()
         self._dict = Dictionary(services.store)
+        self._goal_checked: str | None = None
 
     # ----- 준비 -----
     def _setup_speech(self) -> None:
@@ -184,9 +188,26 @@ class Api:
             week.append({"name": WEEKDAYS[i], "done": d.isoformat() in active, "today": d == today})
         done, goal = goal_progress(store, today.isoformat(), self._services.settings)
         profile = load_profile(store)
-        hello = "다시 와서 반가워요" if absent else greeting_text(self._now())
+        data, event = self._rank_refresh()
+        hello = "다시 와서 반가워요" if absent else "오늘도 한 문장부터"
+        name = profile.name if profile and profile.name else ""
+        stage = rank.stage_of(data["rank"])
+        expr = expressions.peek_expression(store, today, stage)
+        quests = rank.quests(data, today, done, goal, expr["text"])
         return {
-            "greeting": f"{profile.name}님, {hello}" if profile and profile.name else hello,
+            "greeting": f"{name}님, {hello}" if name else hello,
+            "initial": name[:1],
+            "quote": QUOTES[today.toordinal() % len(QUOTES)],
+            "date_label": date_title(today.isoformat()),
+            "rank": self._rank_view(data),
+            "bars": self._bars(data["rank"], quests),
+            "quests": quests,
+            "quests_done": sum(q["done"] for q in quests),
+            "rewarded": bool(data["days"].get(today.isoformat(), {}).get("rewarded")),
+            "promo": self._promo_view(data, today),
+            "decay": rank.decay_status(data, today),
+            "review": self._review(),
+            "event": event,
             "recommended": plan.recommended,
             "selected": picked or plan.recommended,
             "modes": self._modes(plan),
@@ -195,6 +216,127 @@ class Api:
             "banner": self._banner,
             "chat_active": self._conv is not None,
         }
+
+    # ----- 랭크 -----
+    def _rank_load(self) -> dict:
+        store = self._services.store
+        return rank.load(store, start_level=current_level(store), today=self._today())
+
+    def _rank_refresh(self, live_seconds: int = 0) -> tuple[dict, dict | None]:
+        """오늘 퀘스트를 확인해 보상·하락을 적용한다. 생긴 일은 화면에 알린다."""
+        store, today = self._services.store, self._today()
+        self._rank_load()
+        done, goal = goal_progress(store, today.isoformat(), self._services.settings, live_seconds=live_seconds)
+        try:
+            data, event = rank.refresh(store, today, done, goal)
+        except Exception:
+            traceback.print_exc()
+            return self._rank_load(), None
+        if event:
+            self._emit({"type": "rank", **event, "message": self._rank_message(event)})
+        return data, event
+
+    @staticmethod
+    def _rank_message(event: dict) -> str:
+        r = event.get("rank")
+        return {"rank_up": f"오늘의 퀘스트 완료! {r}단으로 올랐어요",
+                "promo_bonus": "오늘의 퀘스트 완료! 승급전 기회가 1번 늘었어요",
+                "quests_done": "오늘의 퀘스트를 모두 끝냈어요",
+                "decay": f"한동안 쉬어서 {r}단으로 내려갔어요"}.get(event.get("type"), "")
+
+    def _rank_view(self, data: dict) -> dict:
+        r = data["rank"]
+        tier = rank.tier_info(rank.tier_index(r))
+        nxt = rank.tier_info(min(tier["index"] + 1, len(rules.TIERS) - 1))
+        promo_at = tier["last"] if r < rules.RANK_MAX else None
+        stage = rank.stage_of(r)
+        return {"rank": r, "max": rules.RANK_MAX, "tier": tier, "next_tier": nxt,
+                "promo_at": promo_at if promo_at and promo_at < rules.RANK_MAX else None,
+                "left": (promo_at - r) if promo_at else 0, "promo_ready": rank.is_promo_rank(r),
+                "stage": stage, "stage_ko": expressions.STAGE_KO[stage], "stage_num": expressions.STAGE_NUM[stage],
+                "level": rank.level_of(r)}
+
+    @staticmethod
+    def _bars(r: int, quests: list[dict]) -> list[dict]:
+        """홈 막대: 지금 티어 첫 단부터 12개. state = done(지난 단)·me(지금)·next(다음 단)·promo(승급전 단)·future."""
+        first = rank.tier_first(r)
+        out = []
+        for n in range(first, min(first + BAR_COUNT, rules.RANK_MAX + 1)):
+            state = "done" if n < r else "me" if n == r else "future"
+            if n == r + 1 and not rank.is_promo_rank(r):
+                state = "next"
+            out.append({"n": n, "state": state, "promo": rank.is_promo_rank(n),
+                        "tier_start": n > first and (n - 1) % rules.TIER_SIZE == 0,
+                        "tier_name": rank.tier_info(rank.tier_index(n))["name"]})
+        return out
+
+    def _promo_view(self, data: dict, today) -> dict:
+        st = rank.promo_status(data, today)
+        i = rank.tier_index(data["rank"])
+        st["mission"] = rules.PROMO_MISSIONS[i] if i < len(rules.PROMO_MISSIONS) else ""
+        st["rules"] = [f"{rules.PROMO_MIN_MINUTES}분 이상 대화 이어 가기", f"교정 {rules.PROMO_MAX_CORRECTIONS}번 이하",
+                       f"이번 티어 표현 {rules.PROMO_TIER_EXPRESSIONS}개 쓰기"]
+        return st
+
+    def _review(self) -> dict:
+        """복습할 표현: 복습할 때가 된 단어장 항목 수와 앞의 몇 개 (틀린 문장 → 고친 문장)."""
+        now = self._now()
+        items = [it for it in vocab.load(self._services.store)["items"] if vocab.is_due(it, now)]
+        items.sort(key=lambda x: (-x.get("mistake_count", 0), x.get("created_at", "")))
+        show = []
+        for it in items[:REVIEW_SHOW]:
+            ctx = it.get("context") or {}
+            wrong = ctx.get("sentence") if ctx.get("original") else ""
+            show.append({"id": it["id"], "wrong": wrong or "", "right": (ctx.get("corrected") if wrong else "") or it["text"],
+                         "meaning_ko": it.get("meaning_ko", "")})
+        return {"count": len(items), "items": show, "can_quiz": len(vocab.load(self._services.store)["items"]) >= rules.QUIZ_MIN_ITEMS}
+
+    def rank_guide(self) -> dict:
+        """랭크 안내(2-3): 티어 10개, 단계 3개, 오르는 규칙·하락 규칙 (숫자는 rules.py에서)."""
+        data = self._rank_load()
+        today = self._today()
+        tiers = [rank.tier_info(i) for i in range(len(rules.TIERS))]
+        stages = []
+        for st in expressions.STAGES:
+            ts = [t for t in tiers if t["stage"] == st]
+            stages.append({"id": st, "num": expressions.STAGE_NUM[st], "name": expressions.STAGE_KO[st],
+                           "goal": expressions.STAGE_GOAL[st], "tiers": f"{ts[0]['name']} ~ {ts[-1]['name']}",
+                           "mix": [{"stage": k, "name": expressions.STAGE_KO[k], "pct": v}
+                                   for k, v in rules.STAGE_MIX[st].items()],
+                           "topics": rules.STAGE_TOPICS[st], "example": rules.STAGE_EXAMPLE[st]})
+        safe = [t for t in tiers if not t["decays"]]
+        drop = [t for t in tiers if t["decays"]]
+        return {
+            "rank": self._rank_view(data), "tiers": tiers, "stages": stages,
+            "safe_label": f"{safe[0]['name']} ~ {safe[-1]['name']}", "drop_label": f"{drop[0]['name']} 이상",
+            "rules_up": [
+                {"title": "하루 퀘스트 3개 완료 → 1단 상승",
+                 "text": "대화 시간 채우기, 일일 퀴즈, 오늘의 표현 써먹기를 모두 끝내면 그날 1단이 올라요."},
+                {"title": f"{rules.TIER_SIZE}단마다 승급전",
+                 "text": f"{rules.TIER_SIZE}단, {rules.TIER_SIZE * 2}단처럼 티어의 마지막 단에서는 승급전을 통과해야 "
+                         f"다음 티어 첫 단으로 올라가요. 하루 {rules.PROMO_TRIES_PER_DAY}번 도전할 수 있어요."},
+                {"title": "실패해도 단은 그대로",
+                 "text": f"승급전에 떨어져도 단은 내려가지 않고, 다음 날 다시 {rules.PROMO_TRIES_PER_DAY}번 기회가 생겨요."},
+            ],
+            "rules_down": [
+                {"title": f"{rules.DECAY_AFTER_DAYS}일 쉬면 하락 시작",
+                 "text": f"퀘스트를 {rules.DECAY_AFTER_DAYS}일 동안 하나도 하지 않으면 {rules.DECAY_AFTER_DAYS + 1}일째부터 "
+                         f"{rules.DECAY_EVERY_DAYS}일마다 1단씩 천천히 내려가요."},
+                {"title": "티어 아래로는 안 떨어져요",
+                 "text": f"{drop[0]['name']} {drop[0]['first']}단처럼 티어의 첫 단 아래로는 내려가지 않아요. "
+                         "힘들게 오른 티어는 지켜져요."},
+                {"title": "미리 알려 주고, 쉴 수도 있어요",
+                 "text": f"하락 {rules.DECAY_WARN_DAYS}일 전에 알림을 보내요. 한 달에 {rules.REST_DAYS_PER_MONTH}일은 "
+                         "휴식권으로 하락을 멈출 수 있어요."},
+            ],
+            "decay": rank.decay_status(data, today),
+        }
+
+    def use_rest_day(self) -> dict:
+        return rank.use_rest_day(self._services.store, self._today())
+
+    def _stage(self) -> str:
+        return rank.stage_of(self._rank_load()["rank"])
 
     def _modes(self, plan) -> list[dict]:
         return [{"id": m, "label": MODE_LABELS[m], "desc": MODE_DESC[m], "topic": plan.topics[m],
@@ -234,9 +376,11 @@ class Api:
                 plan = get_plan(store, self._today())
                 profile = load_profile(store)
                 practice = [str(p) for p in practice if isinstance(p, str)] if isinstance(practice, list) else None
+                r = self._rank_load()["rank"]
+                stage = rank.stage_of(r)
                 self._conv = Conversation(self._llm.get(), store, plan, mode, load_memory(store),
-                                          level=current_level(store), profile=asdict(profile) if profile else None,
-                                          practice=practice)
+                                          level=rank.level_of(r), profile=asdict(profile) if profile else None,
+                                          practice=practice, stage=stage, mix=rules.STAGE_MIX[stage])
         return {"chat": self._chat_info()}
 
     def chat_state(self) -> dict:
@@ -273,8 +417,22 @@ class Api:
         user, ai = conv.session.messages[-2:]
         self._auto_read(ai.text)
         saved, used = self._vocab_after_turn(conv, user, conv.session.turns[-1])
+        expr_used = self._quest_after_turn(conv, user.text)
         return {"messages": [{**user.to_dict(), "autosaved": bool(saved) and user.correction is not None},
-                             ai.to_dict()], "saved": saved, "used": used}
+                             ai.to_dict()], "saved": saved, "used": used, "expr_used": expr_used}
+
+    def _quest_after_turn(self, conv: Conversation, text: str) -> str | None:
+        """'오늘의 표현 써먹기' 퀘스트: 쓴 문장에 오늘의 표현이 있으면 체크하고 보상을 확인한다."""
+        store, today = self._services.store, self._today()
+        try:
+            expr = expressions.peek_expression(store, today, self._stage())["text"]
+            first = vocab.uses(text, expr) and rank.record_expr_used(store, today)
+            if first:
+                self._rank_refresh(live_seconds=conv.session.seconds)
+            return expr if first else None
+        except Exception:
+            traceback.print_exc()
+            return None
 
     def _vocab_after_turn(self, conv: Conversation, user, turn) -> tuple[list[dict], list[dict]]:
         """교정은 단어장에 자동 저장하고, 단어장 표현을 썼으면 '사용' 횟수를 올린다. 실패해도 대화는 계속한다."""
@@ -301,6 +459,9 @@ class Api:
             live = conv.session.seconds
         day = conv.session.date if conv else self._today().isoformat()
         done, goal = goal_progress(store, day, settings, live_seconds=live)
+        if conv is not None and done >= goal and self._goal_checked != day:
+            self._goal_checked = day   # 목표 시간을 채운 순간 한 번만 퀘스트를 확인한다
+            threading.Thread(target=self._rank_refresh, args=(live,), daemon=True).start()
         ready = bool(self._services.speech_enabled and self._has_mic and self._transcriber
                      and self._transcriber.ready)
         return {"done": done, "goal": goal, "mic_ready": ready}
@@ -321,6 +482,7 @@ class Api:
         except Exception:
             traceback.print_exc()  # 다음에 앱을 켤 때 다시 정리한다
             return {"go": "home"}
+        self._rank_refresh()
         return {"go": "daily"}
 
     # ----- 단어장 · 미니 사전 -----
@@ -369,7 +531,7 @@ class Api:
         now = self._now()
         items = [self._vocab_view(it, now) for it in vocab.load(self._services.store)["items"]]
         items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
-        stage = rules.DEFAULT_STAGE
+        stage = self._stage()
         return {
             "items": items,
             "summary": {"total": len(items), "learning": sum(x["status"] != "mastered" for x in items),
@@ -384,16 +546,30 @@ class Api:
             "today": self._today().isoformat(),
         }
 
-    def quiz_start(self) -> dict:
+    def quiz_start(self, size: int | None = None) -> dict:
+        """size: 홈의 '1분 퀴즈'는 퀘스트 수만큼(5문제), 단어장에서는 기본 10문제."""
         items = vocab.load(self._services.store)["items"]
         if len(items) < rules.QUIZ_MIN_ITEMS:
             return {"questions": [], "reason": "단어장에 표현이 2개 이상 있어야 퀴즈를 낼 수 있어요."}
-        qs = quiz.build(items, self._now(), random.Random())
+        try:
+            size = max(1, min(rules.QUIZ_SIZE, int(size))) if size else rules.QUIZ_SIZE
+        except (TypeError, ValueError):
+            size = rules.QUIZ_SIZE
+        qs = quiz.build(items, self._now(), random.Random(), size)
         return {"questions": qs, "reason": "" if qs else "퀴즈로 낼 수 있는 표현이 아직 없어요."}
 
     def quiz_answer(self, item_id: str, correct: bool) -> dict:
         r = vocab.record_quiz(self._services.store, str(item_id), bool(correct), self._now())
-        return r or {"error": "이 표현을 찾지 못했어요."}
+        if not r:
+            return {"error": "이 표현을 찾지 못했어요."}
+        try:   # '일일 퀴즈' 퀘스트
+            self._rank_load()
+            rank.record_quiz(self._services.store, self._today(), bool(correct))
+            live = self._conv.session.seconds if self._conv else 0
+            self._rank_refresh(live_seconds=live)
+        except Exception:
+            traceback.print_exc()
+        return r
 
     # ----- 사전 (6-2) -----
     def dict_home(self) -> dict:
@@ -404,11 +580,12 @@ class Api:
     def dict_today(self) -> dict:
         """오늘의 표현: 하루 한 번 Gemini가 지금 단계에 맞춰 고른다. 키가 없거나 실패하면 기본 목록에서."""
         llm = self._llm.get() if self._services.settings.api_key else None
+        stage = self._stage()
         try:
-            return expressions.daily_expression(self._services.store, llm, self._today(), rules.DEFAULT_STAGE)
+            return expressions.daily_expression(self._services.store, llm, self._today(), stage)
         except Exception:
             traceback.print_exc()
-            return {**expressions.today_expression(self._today(), rules.DEFAULT_STAGE), "source": "list"}
+            return {**expressions.today_expression(self._today(), stage), "source": "list"}
 
     def _my_sentences(self, text: str, limit: int = 2) -> list[dict]:
         out = []
@@ -552,12 +729,9 @@ class Api:
             items.append({"name": name, "score": format_score(scores.get(key)), "text": reason})
         items += [{"name": "부족한 점", "score": "", "text": data.get("weak_points", "")},
                   {"name": "다음 주 방안", "score": "", "text": data.get("next_plan", "")}]
-        before, after = data.get("level_before"), data.get("level_after")
-        level_up = None
-        if isinstance(before, (int, float)) and isinstance(after, (int, float)) and after > before:
-            level_up = f"다음 주부터 대화가 조금 더 자연스러워져요 (레벨 {before:.1f} → {after:.1f})"
+        # 대화 수준은 이제 단(랭크)에서 계산하므로 주간 '레벨 상승' 문구는 보여 주지 않는다 (level_* 값은 파일에 남긴다)
         return {"title": week_label(week, self._today()), "letter": data.get("letter", ""), "items": items,
-                "level_up": level_up}
+                "level_up": None}
 
     # ----- 기록 -----
     def sessions(self) -> list[dict]:

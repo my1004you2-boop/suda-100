@@ -15,9 +15,54 @@ VOCAB_FREQUENT_MISTAKE = 2     # 이만큼 틀리면 '자주 틀림'
 QUIZ_SIZE = 10                 # 한 번에 내는 문제 수 (단어장이 적으면 그만큼)
 QUIZ_MIN_ITEMS = 2             # 퀴즈를 낼 수 있는 최소 표현 수
 
+# ── 수다 랭크 (단·티어) ─────────────────────────────────────────
+RANK_MAX = 100
+TIER_SIZE = 10                 # 10단마다 티어 하나, 티어의 마지막 단(10, 20 …)에서 승급전
+TIERS = [("iron", "아이언"), ("bronze", "브론즈"), ("silver", "실버"), ("gold", "골드"),
+         ("platinum", "플래티넘"), ("emerald", "에메랄드"), ("diamond", "다이아몬드"), ("master", "마스터"),
+         ("grandmaster", "그랜드마스터"), ("challenger", "챌린저")]
+
+# 퀘스트: 하루 3개를 모두 끝내면 1단 오른다 (하루 한 번)
+QUEST_QUIZ_COUNT = 5           # '일일 퀴즈' 퀘스트: 이만큼 풀기
+# 승급전: 하루 3번, 그날 퀘스트를 다 끝내면 +1번. 떨어져도 단은 그대로
+PROMO_TRIES_PER_DAY = 3
+PROMO_BONUS_FOR_QUESTS = 1
+# 승급전 통과 조건 (Phase 6에서 판정에 쓴다)
+PROMO_MIN_MINUTES = 5          # 이만큼 대화 이어 가기
+PROMO_MAX_CORRECTIONS = 3      # 교정 이만큼 이하
+PROMO_TIER_EXPRESSIONS = 2     # 이번 티어 표현 이만큼 쓰기
+# 승급전 미션: 지금 티어(아이언=0 …)에서 다음 티어로 갈 때의 상황
+PROMO_MISSIONS = [
+    "해외 카페에서 처음 만난 사람과 5분 수다", "여행지 숙소에서 문제를 해결하기", "새 동료와 점심 먹으며 스몰토크",
+    "친구에게 주말 계획을 제안하고 설득하기", "단톡방에서 오간 이야기를 말로 풀어 보기", "좋아하는 영상을 친구에게 추천하기",
+    "회의에서 내 의견을 말하고 반대 의견에 답하기", "드라마 속 장면처럼 감정을 담아 대화하기", "처음 만난 사람과 깊은 이야기 나누기",
+]
+
+# 단 하락: 다이아몬드(61단)부터. 퀘스트를 7일 동안 안 하면 8일째부터 3일마다 1단씩,
+# 티어의 첫 단 아래로는 안 내려간다. 하락 2일 전에 알리고, 한 달에 7일은 휴식권으로 멈출 수 있다.
+DECAY_FROM_RANK = 61
+DECAY_AFTER_DAYS = 7
+DECAY_EVERY_DAYS = 3
+DECAY_WARN_DAYS = 2
+REST_DAYS_PER_MONTH = 7
+
 # ── 표현 단계 ───────────────────────────────────────────────────
-# 지금 단계(구어체 → 슬랭 → 관용구). Phase 5에서 단(랭크)으로 계산하도록 바뀐다.
-DEFAULT_STAGE = "colloquial"
+# 티어에 따라 단계가 정해진다: 아이언~실버 = 구어체, 골드~에메랄드 = 슬랭, 다이아몬드~챌린저 = 관용구
+STAGE_BY_TIER = ["colloquial"] * 3 + ["slang"] * 3 + ["idiom"] * 4
+# 단계마다 AI 대화·추천 표현의 비중(%). 잠그지 않고 비중만 바꾼다
+STAGE_MIX = {
+    "colloquial": {"colloquial": 85, "slang": 15},
+    "slang": {"colloquial": 50, "slang": 50},
+    "idiom": {"colloquial": 20, "slang": 30, "idiom": 50},
+}
+STAGE_TOPICS = {"colloquial": ["일상", "카페", "여행"], "slang": ["친구 단톡", "SNS 댓글", "유튜브"],
+                "idiom": ["회의", "드라마 장면", "스몰토크"]}
+STAGE_EXAMPLE = {"colloquial": "I'm so wiped out.", "slang": "I'm dead.", "idiom": "I'm running on fumes."}
+DEFAULT_STAGE = "colloquial"   # 랭크 정보가 없을 때
+
+# 대화 수준(1~10)은 단에서 계산한다: 1단 = 1.0, 100단 = 10.0
+LEVEL_MIN = 1.0
+LEVEL_MAX = 10.0
 
 # 자동 저장 알림을 몇 초 보여 줄지 (되돌리기 버튼이 이 시간 동안 남는다)
 AUTOSAVE_TOAST_SECONDS = 8

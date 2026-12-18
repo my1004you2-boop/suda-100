@@ -136,6 +136,15 @@ def daily_expression(store: Store, llm: LLM | None, day: date, stage: str) -> di
         return {**expr, "source": "ai"}
 
 
+def peek_expression(store: Store, day: date, stage: str) -> dict:
+    """AI를 부르지 않고 지금 '오늘의 표현'(저장된 게 있으면 그것, 없으면 기본 목록). 퀘스트 확인용."""
+    saved = store.load_json(DAILY_FILE, None)
+    if isinstance(saved, dict) and saved.get("date") == day.isoformat() and saved.get("stage") == stage \
+            and isinstance(saved.get("expr"), dict):
+        return saved["expr"]
+    return today_expression(day, stage)
+
+
 def today_expression(day: date, stage: str | None = None) -> dict:
     """날마다 바뀌는 '오늘의 표현'. 지금 단계와 그다음 단계에서 고른다 (단계로 막지 않고 비중만)."""
     pool = EXPRESSIONS
