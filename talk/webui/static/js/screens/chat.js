@@ -3,6 +3,7 @@
 // 대화가 없을 때(시안 3-1): 모드 고르기 창이 열려 있고, 고르면 AI가 먼저, 바로 입력하면 일상 대화로 내가 먼저 시작한다.
 import { call } from "../bridge.js";
 import { fill, h, icon, toast } from "../dom.js";
+import { hex } from "./home.js";
 import { refreshMarks, renderMessage, setTerms, typingBubble } from "../messages.js";
 import { attachMiniDict } from "../minidict.js";
 
@@ -83,6 +84,52 @@ export async function startChat(mode, { firstText = null, viaVoice = false, prac
   else if (!st.chat.messages.length) openConversation();
 }
 
+/** 승급전 시작 (시안 5-1 → 5-2). AI가 역할대로 먼저 말을 건다. */
+export async function startPromo({ voice = false } = {}) {
+  if (st.chat) {
+    toast("진행 중인 대화를 먼저 끝내 주세요", { actions: [{ label: "대화로 가기", run: () => goTo("chat") }] });
+    return;
+  }
+  if (st.starting) return;
+  st.starting = true;
+  let r;
+  try {
+    r = await call("promo_start");
+  } finally {
+    st.starting = false;
+  }
+  if (r.need_key) {
+    toast(r.error, { error: true });
+    return goTo("settings", { needKey: true });
+  }
+  if (r.error) {
+    toast(r.error, { error: true, actions: r.chat_active ? [{ label: "대화로 가기", run: () => goTo("chat") }] : [] });
+    return;
+  }
+  st.chat = r.chat;
+  st.openError = null;
+  startTimer();
+  onActiveChange(true);
+  goTo("chat", voice ? { voice: 1 } : {});
+  openConversation();
+}
+
+// 승급전 결과가 났다: 대화는 서버가 정리했다. 마지막 답을 잠깐 보여 주고 결과 화면으로
+function finishPromo(delay = 0) {
+  if (!st.chat || !st.chat.promo) return;
+  stopTimer();
+  st.chat = null;
+  st.sending = false;
+  st.opening = false;
+  st.openError = null;
+  onActiveChange(false);
+  if (ui && ui.alert) {
+    ui.alert.className = "chat-alert info";
+    ui.alert.textContent = "승급전 결과를 정리하고 있어요…";
+  }
+  setTimeout(() => goTo("promo_result"), delay);
+}
+
 async function openConversation() {
   st.opening = true;
   st.openError = null;
@@ -110,6 +157,11 @@ async function tick(seconds) {
     st.micReady = r.mic_ready;
     drawTime();
     drawMic();
+    if (r.promo && st.chat && st.chat.promo) {
+      st.chat.promo = r.promo;
+      drawPromo();
+    }
+    if (r.promo_done) finishPromo(0);
   } catch (e) {
     console.error(e);  // 한 번 실패해도 타이머는 계속 돈다
   }
@@ -189,7 +241,19 @@ async function send(text = null, viaVoice = false) {
   drawControls();
   if (r.messages) {
     st.chat.messages.push(...r.messages);
-    r.messages.forEach(appendMessage);
+    const [userEl] = r.messages.map(appendMessage);
+    if (r.promo) {
+      st.chat.promo = r.promo;
+      drawPromo();
+      if (r.promo_used && r.promo_used.length && userEl) {
+        userEl.after(h("div", { class: "promo-note" }, "✓ 이번 티어 표현 사용! ",
+          `${r.promo.used.length}/${r.promo.need_expressions}`));
+      }
+    }
+    if (r.promo_done) {
+      finishPromo(1800);
+      return;
+    }
     if (r.saved && r.saved.length) {
       savedToast(r.saved);
       loadTerms();
@@ -277,10 +341,73 @@ async function micUp() {
 
 // ----- 그리기 -----
 function appendMessage(msg) {
-  if (!ui || !ui.list) return;
-  ui.list.append(renderMessage(msg, { onSpeak: st.speech ? speak : null, onSave: saveSentence,
-    saved: Boolean(msg.autosaved) }));
+  if (!ui || !ui.list) return null;
+  const el = renderMessage(msg, { onSpeak: st.speech ? speak : null, onSave: saveSentence,
+    saved: Boolean(msg.autosaved) });
+  const promo = st.chat && st.chat.promo;
+  const avatar = promo && msg.role === "ai" && promo.role_ko ? el.querySelector(".avatar") : null;
+  if (avatar) {   // 승급전: AI가 맡은 역할 이름표
+    avatar.textContent = promo.role_ko;
+    avatar.classList.add("role");
+    avatar.setAttribute("aria-label", `AI 역할: ${promo.role_ko}`);
+  }
+  ui.list.append(el);
   scrollBottom();
+  return el;
+}
+
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+// 승급전 헤더 (시안 5-2): 대화 시간·교정·이번 티어 표현
+function promoHeader(p) {
+  const meter = (key, label) => {
+    const value = h("span", { class: "pm-value" });
+    const bar = h("i");
+    const sub = h("div", { class: "pm-sub" });
+    const el = h("div", { class: `pm pm-${key}` }, h("div", { class: "pm-top" }, h("span", { text: label }), value),
+      h("div", { class: "pm-bar" }, bar), sub);
+    return { el, value, bar, sub };
+  };
+  const meters = { time: meter("time", "대화 시간"), corr: meter("corr", "교정"), expr: meter("expr", "이번 티어 표현") };
+  const quit = h("button", { class: "link-btn on-deep", text: "도전 그만하기" });
+  let armed = false;
+  quit.addEventListener("click", () => {
+    if (!armed) {   // 두 번 눌러야 그만둔다
+      armed = true;
+      quit.textContent = "정말 그만할까요? 한 번 더 누르면 실패로 끝나요";
+      setTimeout(() => { armed = false; quit.textContent = "도전 그만하기"; }, 4000);
+      return;
+    }
+    endChat();
+  });
+  const el = h("section", { class: "promo-head", "aria-label": "승급전 진행 상황" },
+    h("div", { class: "promo-head-top" },
+      p.next_tier ? hex(p.rank + 1, p.next_tier.id, "small") : null,
+      h("b", { class: "grow", text: `${p.next_tier ? p.next_tier.name : ""} 승급전 · ${p.mission}` }), quit),
+    h("div", { class: "promo-meters" }, meters.time.el, meters.corr.el, meters.expr.el));
+  return { el, meters };
+}
+
+function drawPromo() {
+  if (!ui || !ui.promo || !st.chat || !st.chat.promo) return;
+  const p = st.chat.promo;
+  const { time, corr, expr } = ui.promo.meters;
+  const s = Math.min(p.seconds, p.max_seconds);
+  fill(time.value, h("b", { text: mmss(s) }), ` / ${mmss(p.goal_seconds)}`);
+  time.bar.style.width = `${Math.min(100, (s / p.goal_seconds) * 100)}%`;
+  time.sub.textContent = s < p.goal_seconds ? `${mmss(p.goal_seconds - s)} 더 이어 가요`
+    : `시간 조건 완료 · ${mmss(Math.max(0, p.max_seconds - s))} 안에 나머지를 채워요`;
+  time.el.classList.toggle("ok", s >= p.goal_seconds);
+  fill(corr.value, h("b", { text: `${p.corrections}번` }), ` / ${p.max_corrections}번까지`);
+  corr.bar.style.width = `${Math.min(100, (p.corrections / p.max_corrections) * 100)}%`;
+  const left = p.max_corrections - p.corrections + 1;
+  corr.sub.textContent = left > 1 ? `${left}번 더 받으면 실패` : "한 번 더 받으면 실패";
+  fill(expr.value, h("b", { text: `${p.used.length}개` }), ` / ${p.need_expressions}개`);
+  expr.bar.style.width = `${Math.min(100, (p.used.length / p.need_expressions) * 100)}%`;
+  const rest = p.expressions.filter((e) => !p.used.includes(e));
+  expr.sub.textContent = [p.used.length ? `${p.used.join(", ")} 사용 완료` : "", rest.length ? `${rest.join(", ")} 남음` : ""]
+    .filter(Boolean).join(" · ");
+  expr.el.classList.toggle("ok", p.used.length >= p.need_expressions);
 }
 
 function drawPending() {
@@ -462,8 +589,10 @@ export function render(root, ctx = {}) {
   document.addEventListener("keydown", onPopKey);
   document.addEventListener("pointerdown", onPopDown);
 
+  const promo = st.chat.promo ? promoHeader(st.chat.promo) : null;
+  if (promo) comp.modeBtn.hidden = true;   // 승급전 중에는 모드를 바꾸지 않는다
   root.append(h("div", { class: "screen fill" },
-    h("div", { class: "chat-head" },
+    promo ? promo.el : h("div", { class: "chat-head" },
       h("h1", { class: "title", text: "대화" }),
       h("span", { class: "badge brand", text: st.chat.mode_label }),
       st.chat.topic ? h("span", { class: "chat-topic", text: st.chat.topic }) : null,
@@ -471,8 +600,8 @@ export function render(root, ctx = {}) {
       h("span", { class: "spacer" }), time, endBtn),
     alert, scroll, h("div", { class: "composer-wrap" }, popHost, comp.el)));
 
-  const mine = { input: comp.input, sendBtn: comp.sendBtn, endBtn, mic: comp.mic, list, pending, scroll, time, alert,
-    alertJob: null };
+  const mine = { input: comp.input, sendBtn: comp.sendBtn, endBtn: promo ? null : endBtn, mic: comp.mic, list, pending,
+    scroll, time, alert, alertJob: null, promo };
   ui = mine;
   st.chat.messages.forEach((m) => appendMessage(m));
   const detach = attachMiniDict(scroll, { onSpeak: st.speech ? speak : null, onSaved: loadTerms, go: goTo });
@@ -480,7 +609,12 @@ export function render(root, ctx = {}) {
   drawPending();
   drawTime();
   drawControls();
-  comp.input.focus();
+  drawPromo();
+  if (ctx.params && ctx.params.voice && comp.mic) {   // '음성으로 도전하기'
+    comp.mic.focus();
+    alert.className = "chat-alert info";
+    alert.textContent = "마이크 버튼을 누른 채로 말해 보세요";
+  } else comp.input.focus();
   return () => {
     document.removeEventListener("keydown", onPopKey);
     document.removeEventListener("pointerdown", onPopDown);
