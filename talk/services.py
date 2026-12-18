@@ -1,4 +1,4 @@
-"""앱이 함께 쓰는 서비스 묶음(저장소, 설정, AI). 화면 기술(customtkinter, 웹)과 상관없이 쓴다."""
+"""앱이 함께 쓰는 서비스 묶음(저장소, 설정, AI). 화면(talk/webui)과 테스트가 함께 쓴다."""
 
 from dataclasses import dataclass, field
 from pathlib import Path
