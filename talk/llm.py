@@ -91,6 +91,39 @@ class GeminiLLM:
         return data
 
 
+BAD_KEY_MSG = "API 키가 맞지 않아요. 키를 다시 확인해 주세요."
+OFFLINE_MSG = "AI에 닿지 못했어요. 인터넷 연결을 확인해 주세요."
+# 글 대화에 못 쓰는 모델(그림, 음성, 임베딩 등)은 목록에서 뺀다
+NOT_CHAT = ("image", "tts", "audio", "live", "embedding", "aqa", "robotics", "computer-use", "veo", "imagen",
+            "transcribe", "banana")
+
+
+def list_models(api_key: str) -> list[str]:
+    """이 키로 대화에 쓸 수 있는 Gemini 모델 이름(연결 테스트용, 토큰을 쓰지 않는다). 실패하면 LLMError."""
+    from google import genai
+    from google.genai import errors, types
+
+    if not api_key:
+        raise LLMError(NO_KEY_MSG)
+    try:
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(timeout=15_000))
+        names = []
+        for m in client.models.list():
+            name = (m.name or "").removeprefix("models/")
+            if ("gemini" in name and "generateContent" in (m.supported_actions or [])
+                    and not any(w in name for w in NOT_CHAT)):
+                names.append(name)
+    except errors.APIError as exc:
+        if exc.code in (400, 401, 403):
+            raise LLMError(BAD_KEY_MSG) from exc
+        raise LLMError(BUSY_MSG if exc.code == 429 or exc.code >= 500 else REJECTED_MSG) from exc
+    except Exception as exc:
+        if _is_retryable(exc):
+            raise LLMError(OFFLINE_MSG) from exc
+        raise LLMError(REJECTED_MSG) from exc
+    return sorted(set(names))
+
+
 class FakeLLM:
     """테스트용. 정해 둔 응답을 차례로 돌려준다."""
 

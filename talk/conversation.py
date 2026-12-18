@@ -5,18 +5,28 @@ from datetime import date, datetime
 
 from talk.llm import BROKEN_MSG, LLM, LLMError
 from talk.models import Correction, DayPlan, Message, Mistake, Session, TurnResult
-from talk.prompts import (AREA_FALLBACK, AREAS, OPENING_SCHEMA, PROMPT_VERSION, TURN_SCHEMA, build_system_prompt,
+from talk.prompts import (AREA_FALLBACK, AREAS, ERROR_TYPES, OPENING_SCHEMA, STAGES, PROMPT_VERSION, TURN_SCHEMA, build_system_prompt,
                           opening_instruction)
 from talk.store import Store, new_session_id
 
 LONG_ABSENCE_DAYS = 3
 VOICE_HINT = "\n[This message came from speech recognition and may contain recognition errors.]"
 SAVE_EVERY_SECONDS = 30
+MAX_PRACTICE = 8   # '이 표현들로 대화하기'로 한 번에 연습할 표현 수
 
 
 def _area(raw) -> str:
     a = str(raw or "").strip().lower()
     return a if a in AREAS else AREA_FALLBACK
+
+
+def _mistake(m: dict) -> Mistake:
+    et = str(m.get("error_type") or "").strip().lower()
+    stage = m.get("stage")
+    return Mistake(m["key"], m["original"], m["native"], _area(m["area"]), bool(m.get("voice_sensitive")),
+                   error_type=et if et in ERROR_TYPES else ("other" if et else ""),
+                   expr=str(m.get("expr") or "").strip(), meaning_ko=str(m.get("meaning_ko") or "").strip(),
+                   stage=stage if stage in STAGES else None)
 
 
 def _parse_turn(data: dict) -> TurnResult:
@@ -28,13 +38,13 @@ def _parse_turn(data: dict) -> TurnResult:
         return TurnResult(
             reply=reply.strip(),
             reply_ko=data.get("reply_ko") or None,
-            correction=Correction(corr["native"], corr["why_ko"], corr.get("extend") or None) if corr else None,
+            correction=Correction(corr["native"], corr["why_ko"], corr.get("extend") or None,
+                                  corr.get("alt") or None) if corr else None,
             help_ko=data.get("help_ko") or None,
             help_expr=data.get("help_expr") or None,
             user_asked_question=bool(data.get("user_asked_question")),
             user_led=bool(data.get("user_led")),
-            mistakes=[Mistake(m["key"], m["original"], m["native"], _area(m["area"]), bool(m.get("voice_sensitive")))
-                      for m in data.get("mistakes") or []],
+            mistakes=[_mistake(m) for m in data.get("mistakes") or []],
             targets_used_correctly=[str(k) for k in data.get("targets_used_correctly") or []],
         )
     except (KeyError, TypeError) as exc:
@@ -43,13 +53,24 @@ def _parse_turn(data: dict) -> TurnResult:
 
 class Conversation:
     def __init__(self, llm: LLM, store: Store, plan: DayPlan, mode: str, memory: dict, now=datetime.now,
-                 level: float = 1.0):
+                 level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
+                 stage: str | None = None, mix: dict | None = None, mission: dict | None = None,
+                 persona: dict | None = None):
         self.level = level
+        self.stage, self.mix = stage, mix
+        self.mission = mission   # 승급전: {title, role_en, expressions}
+        self.persona = persona   # 커스텀 페르소나 (mode = "custom")
+        self.profile = profile
+        self.practice = [p.strip() for p in practice or [] if p and p.strip()][:MAX_PRACTICE]
         self.llm, self.store, self.plan, self.mode, self.memory, self.now = llm, store, plan, mode, memory, now
         started = now()
         self.session = Session(
             id=new_session_id(started), date=started.date().isoformat(), mode=mode,
-            topic=plan.topics.get(mode, ""), style=plan.style, started=started.isoformat(timespec="seconds"),
+            topic=(f"{persona['name']} · {persona['who']}") if persona else
+            ("승급전 · " + mission["title"]) if mission else
+            ("표현 연습 · " + ", ".join(self.practice[:3])) if self.practice else plan.topics.get(mode, ""),
+            style=plan.style, practice=list(self.practice), started=started.isoformat(timespec="seconds"),
+            persona=dict(persona) if persona else None,
             seconds=0, model=getattr(llm, "model", ""), prompt_version=PROMPT_VERSION,
         )
         self.discarded = False
@@ -60,7 +81,8 @@ class Conversation:
         self.discarded = True
 
     def _system(self) -> str:
-        return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level)
+        return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level,
+                                   self.profile, self.practice, self.stage, self.mix, self.mission, self.persona)
 
     def _question_streak(self) -> int:
         n = 0
@@ -84,12 +106,22 @@ class Conversation:
         days = (date.fromisoformat(self.session.date) - date.fromisoformat(past[-1].date)).days
         return days if days > LONG_ABSENCE_DAYS else None
 
-    def opening(self) -> str:
-        system = self._system() + "\n\n" + opening_instruction(self._absence_days(), self.plan.style)
+    def first_line(self) -> tuple[str, str | None]:
+        """AI의 첫마디(영어, 한국어 번역)를 만든다. 대화에는 넣지 않는다 (커스텀 미리보기에도 쓴다)."""
+        if self.mission or self.persona:   # 승급전·커스텀은 역할대로 먼저 말을 건다
+            system = self._system() + "\n\nStart the scene now, in character, with your first line (reply, and " \
+                "reply_ko = its natural Korean translation)."
+        else:
+            system = self._system() + "\n\n" + opening_instruction(self._absence_days(), self.plan.style)
         data = self.llm.generate_json(system, [], OPENING_SCHEMA)
         text = data.get("reply")
         if not isinstance(text, str) or not text.strip():
             raise LLMError(BROKEN_MSG)
+        return text.strip(), data.get("reply_ko") or None
+
+    def opening(self) -> str:
+        text, ko = self.first_line()
+        data = {"reply_ko": ko}
         with self._lock:
             if self.discarded:
                 return text.strip()
@@ -97,6 +129,14 @@ class Conversation:
                                                  translation_ko=data.get("reply_ko") or None))
             self.store.save_session(self.session)
         return text.strip()
+
+    def seed_opening(self, text: str, translation_ko: str | None = None) -> None:
+        """미리보기로 이미 받은 첫마디를 그대로 쓴다 (AI를 한 번 덜 부른다)."""
+        with self._lock:
+            if self.session.messages or self.discarded:
+                return
+            self.session.messages.append(Message("ai", text.strip(), self._ts(), translation_ko=translation_ko or None))
+            self.store.save_session(self.session)
 
     def send(self, text: str, via_voice: bool = False) -> TurnResult:
         user = Message("user", text, self._ts(), via_voice=via_voice)

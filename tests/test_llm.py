@@ -77,3 +77,56 @@ def test_fake_llm_returns_in_order_and_records_calls():
     with pytest.raises(LLMError):
         fake.generate_json("s2", [], {})
     assert fake.calls[0] == ("s", [("user", "hi")], {})
+
+
+class _Model:
+    def __init__(self, name, actions):
+        self.name, self.supported_actions = name, actions
+
+
+def _fake_client(monkeypatch, result):
+    import google.genai
+
+    class Models:
+        def list(self):
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+    class Client:
+        def __init__(self, **kw):
+            self.models = Models()
+
+    monkeypatch.setattr(google.genai, "Client", Client)
+
+
+def test_list_models_keeps_chat_models(monkeypatch):
+    from talk.llm import list_models
+
+    _fake_client(monkeypatch, [_Model("models/gemini-3.5-flash-lite", ["generateContent"]),
+                               _Model("models/gemini-embedding", ["embedContent"]),
+                               _Model("models/imagen-4", ["generateContent"]),
+                               _Model("models/gemini-2.5-flash-image", ["generateContent"]),
+                               _Model("models/gemini-2.5-flash-preview-tts", ["generateContent"])])
+    assert list_models("k") == ["gemini-3.5-flash-lite"]
+
+
+def test_list_models_bad_key_and_empty_key(monkeypatch):
+    from talk.llm import BAD_KEY_MSG, NO_KEY_MSG, list_models
+
+    _fake_client(monkeypatch, errors.ClientError(400, {"error": {"message": "API key not valid"}}))
+    with pytest.raises(LLMError) as e:
+        list_models("wrong")
+    assert e.value.message_ko == BAD_KEY_MSG
+    with pytest.raises(LLMError) as e:
+        list_models("")
+    assert e.value.message_ko == NO_KEY_MSG
+
+
+def test_list_models_offline(monkeypatch):
+    from talk.llm import OFFLINE_MSG, list_models
+
+    _fake_client(monkeypatch, ConnectionError("down"))
+    with pytest.raises(LLMError) as e:
+        list_models("k")
+    assert e.value.message_ko == OFFLINE_MSG

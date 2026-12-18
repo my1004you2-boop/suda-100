@@ -7,11 +7,20 @@ _NSTR = {"type": "STRING", "nullable": True}
 _BOOL = {"type": "BOOLEAN"}
 
 # 프롬프트나 응답 모양을 바꾸면 올린다. 세션마다 기록해서 분석 때 판정 기준이 바뀐 시점을 알 수 있게 한다.
-PROMPT_VERSION = "2026-11-05"
+PROMPT_VERSION = "2026-12-19d"  # 표현 단계 비중(stage), 승급전 역할극(mission) 추가
 
 # 실수 종류는 이 중 하나로만 기록한다 (자유 문자열이면 집계가 안 된다)
 AREAS = ("grammar", "vocabulary", "expression", "spelling")
 AREA_FALLBACK = "other"
+
+# 실수 세부 종류: 단어장 필터와 리포트가 같은 목록을 쓴다 (값 → 한국어 이름)
+ERROR_TYPES = {
+    "tense": "시제", "article": "관사", "preposition": "전치사", "verb_choice": "동사 선택",
+    "word_order": "어순", "plural": "단수·복수", "question_form": "의문문", "word_choice": "단어 선택",
+    "collocation": "어울리는 표현", "spelling": "철자", "other": "기타",
+}
+# 표현 단계: 구어체 → 슬랭 → 관용구
+STAGES = ("colloquial", "slang", "idiom")
 
 # 프롬프트에 보여 줄 기존 실수 key 개수 (최근에 나온 순)
 MAX_KNOWN_KEYS = 40
@@ -27,7 +36,7 @@ TURN_SCHEMA = {
         "reply_ko": _STR,
         "correction": {
             "type": "OBJECT", "nullable": True,
-            "properties": {"native": _STR, "why_ko": _STR, "extend": _NSTR},
+            "properties": {"native": _STR, "why_ko": _STR, "extend": _NSTR, "alt": _NSTR},
             "required": ["native", "why_ko"],
         },
         "help_ko": _NSTR,
@@ -40,7 +49,10 @@ TURN_SCHEMA = {
                 "type": "OBJECT",
                 "properties": {"key": _STR, "original": _STR, "native": _STR,
                                "area": {"type": "STRING", "enum": list(AREAS)},
-                               "voice_sensitive": _BOOL},
+                               "voice_sensitive": _BOOL,
+                               "error_type": {"type": "STRING", "enum": list(ERROR_TYPES)},
+                               "expr": _STR, "meaning_ko": _STR,
+                               "stage": {"type": "STRING", "enum": list(STAGES), "nullable": True}},
                 "required": ["key", "original", "native", "area"],
             },
         },
@@ -79,7 +91,7 @@ STYLE_TEXT = {
 }
 
 
-# 대화 수준: 주간 평가 때마다 조금씩 오른다 (reports.next_level)
+# 대화 수준: 단(랭크)이 오를수록 조금씩 오른다 (rank.level_of)
 LEVEL_GUIDES = [
     (2.0, "Very common everyday words and short, simple sentences only a little longer than the user's. "
           "Avoid idioms and slang. Speak clearly."),
@@ -96,7 +108,7 @@ LEVEL_GUIDES = [
 
 def level_guide(level: float) -> str:
     guide = next(text for upper, text in LEVEL_GUIDES if level < upper)
-    return (f"CONVERSATION LEVEL {level:.1f} / 10 (raised gradually week by week): {guide} "
+    return (f"CONVERSATION LEVEL {level:.1f} / 10 (raised gradually as the user ranks up): {guide} "
             "If the user seems lost, simplify for a turn.")
 
 
@@ -106,8 +118,48 @@ def _known_keys(mistakes: dict) -> str:
     return "\n".join(f'  {k} = "{mistakes[k].get("native", "")}"' for k in recent) or "  (none)"
 
 
+PROFILE_LEVEL_TEXT = {
+    "beginner": "a beginner (short, simple sentences)",
+    "intermediate": "intermediate (can hold everyday conversations)",
+    "advanced": "advanced (can discuss and talk about work)",
+}
+
+
+def profile_text(profile: dict | None) -> str:
+    """사용자가 적은 프로필을 프롬프트 한 단락으로. 없으면 ""."""
+    if not profile:
+        return ""
+    lines = []
+    if profile.get("name"):
+        lines.append(f"The user's name is {profile['name']}. Use it now and then, naturally (romanize a Korean name).")
+    if profile.get("level") in PROFILE_LEVEL_TEXT:
+        lines.append(f"They describe their English as {PROFILE_LEVEL_TEXT[profile['level']]}.")
+    if profile.get("goals"):
+        lines.append("Their learning goals: " + ", ".join(profile["goals"]) + ".")
+    if profile.get("interests"):
+        lines.append("Their interests (good material for small talk and examples): " + profile["interests"] + ".")
+    return ("USER PROFILE: " + " ".join(lines)) if lines else ""
+
+
+STAGE_TEXT = {"colloquial": "everyday spoken English (casual contractions, phrasal verbs)",
+              "slang": "current casual slang young native speakers use with friends",
+              "idiom": "idioms and figurative expressions natives use at work and in small talk"}
+
+
+def stage_guide(stage: str | None, mix: dict | None) -> str:
+    """표현 단계: 잠그지 않고 비중만. 대화 속 표현과 alt(이렇게도 말해요) 고르기에 쓴다."""
+    if stage not in STAGE_TEXT or not mix:
+        return ""
+    share = ", ".join(f"{STAGE_TEXT[k].split(' (')[0]} {v}%" for k, v in mix.items() if k in STAGE_TEXT)
+    return (f"EXPRESSION STAGE: the user is now learning {STAGE_TEXT[stage]}. In your own lines and when you pick "
+            f"alt, lean toward this mix of expressions: {share}. Keep it natural; don't force them, and never "
+            "use crude or offensive slang.")
+
+
 def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_streak: int,
-                        level: float = 1.0) -> str:
+                        level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
+                        stage: str | None = None, mix: dict | None = None, mission: dict | None = None,
+                        persona: dict | None = None) -> str:
     topic = plan.topics.get(mode, "")
     targets = memory.get("mistakes", {})
     target_lines = [f"- \"{targets[k]['native']}\" (instead of \"{targets[k]['original']}\")"
@@ -120,8 +172,11 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "Talk like a real person, not a teacher. Never lecture. Never rush them. Never mention scores, levels or "
         "tests.",
         level_guide(level),
+        stage_guide(stage, mix),
+        profile_text(profile),
+        persona_text(persona) if persona else
         "MODE: " + MODE_TEXT[mode].format(topic=topic, verb=plan.verb, patterns=", ".join(plan.patterns)),
-        "STYLE: " + STYLE_TEXT[plan.style],
+        "" if persona else "STYLE: " + STYLE_TEXT[plan.style],
         "Never ask more than two questions in a row across your turns. Mix in your own stories, reactions "
         "and opinions so the user also asks, reacts and leads.",
     ]
@@ -131,6 +186,14 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         parts.append(
             "HIDDEN PRACTICE: the user often gets these wrong. Without ever saying so, steer the conversation so "
             "they naturally need to say them:\n" + "\n".join(target_lines))
+    if practice:
+        parts.append(
+            "PRACTICE REQUEST: the user chose these expressions to practice today:\n"
+            + "\n".join(f'- "{p}"' for p in practice)
+            + "\nSet up natural situations where they need them, one at a time. You may model one yourself once. "
+              "When they use one well, react naturally and move on to the next.")
+    if mission:
+        parts.append(promo_text(mission))
     if memory.get("facts"):
         parts.append("What you know about the user: " + "; ".join(memory["facts"]))
     if recent:
@@ -143,7 +206,8 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "speaker would say it, why_ko = 1-2 gentle lines in Korean. Null if it is already natural. Ignore "
         "lowercase letters and missing apostrophes (chat style like \"i cant\" is fine). If the sentence is fine "
         "but very short, occasionally set extend = a slightly longer natural version (add a reason, detail or "
-        "connector).\n"
+        "connector). alt = another natural way to say the corrected sentence (different wording, same meaning), "
+        "or null.\n"
         "- help_ko: if the user asks something in Korean or mixes Korean into the sentence, answer briefly in "
         "Korean here (help_expr = the English expression you taught) and keep the English conversation going "
         "in reply. For such turns, mistakes = [] and user_asked_question = false.\n"
@@ -158,9 +222,48 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "area = grammar (tense, articles, word order, plurals, question form), vocabulary (wrong or unnatural "
         "single word), expression (unnatural phrasing or collocation as a whole), spelling (typos, misspellings). "
         "voice_sensitive = true only when the message came from speech recognition and the error is about "
-        "articles, word endings or similar-sounding words.\n"
+        "articles, word endings or similar-sounding words. "
+        "error_type = the finer kind: " + ", ".join(ERROR_TYPES) + ". "
+        "expr = the short correct expression worth saving to a vocabulary list (the word or phrase, not the "
+        "whole sentence; mark a needed object in parentheses, e.g. \"have (food)\", \"went\"). "
+        "meaning_ko = its short Korean meaning. stage = colloquial, slang or idiom when expr is one, else null.\n"
         "- targets_used_correctly: hidden-practice keys the user just used correctly.")
-    return "\n\n".join(parts)
+    return "\n\n".join(p for p in parts if p)
+
+
+PERSONA_TRAITS = {"친절한": "kind", "수다스러운": "chatty", "유머 있는": "funny", "차분한": "calm",
+                  "빠른 말투": "fast-talking"}
+PERSONA_LEVEL = {
+    "easy": "Speak simply: common words, short sentences, one idea at a time.",
+    "normal": "",
+    "native": "Speak at natural native speed: contractions, idioms and casual phrasing, like a real local.",
+}
+
+
+def persona_text(p: dict) -> str:
+    """커스텀 페르소나 역할극. 사용자가 한국어로 적은 설명도 영어 대화로 옮긴다."""
+    traits = ", ".join(PERSONA_TRAITS.get(t, t) for t in p.get("traits", []))
+    lines = ["CUSTOM ROLE-PLAY: the user designed this character and scene (descriptions may be in Korean; always "
+             "speak English). Stay in character the whole time and keep the scene going naturally.",
+             f"You are: {p.get('who', '')}."]
+    if traits:
+        lines.append(f"Personality and way of talking: {traits}.")
+    lines.append(f"Situation: {p.get('situation', '')}.")
+    if p.get("me"):
+        lines.append(f"The user plays: {p['me']}.")
+    if PERSONA_LEVEL.get(p.get("level")):
+        lines.append(PERSONA_LEVEL[p["level"]])
+    return " ".join(lines)
+
+
+def promo_text(mission: dict) -> str:
+    """승급전 역할극. 시험이라는 말은 하지 않고, 교정은 평소처럼 정직하게."""
+    exprs = ", ".join(f'"{e}"' for e in mission.get("expressions", []))
+    return ("PROMOTION ROLE-PLAY (this overrides MODE and STYLE): you are " + mission["role_en"] + ". "
+            "Stay in character for the whole conversation and keep it flowing for at least five minutes: react, "
+            "share your side, and ask about theirs. Give the user natural chances to use these expressions, "
+            "without saying them yourself first and without hinting that this is a test: " + exprs + ". "
+            "Judge corrections exactly as usual; never skip a real mistake to be nice.")
 
 
 def opening_instruction(long_absence_days: int | None, style: str) -> str:

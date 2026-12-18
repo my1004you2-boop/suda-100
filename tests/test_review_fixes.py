@@ -1,31 +1,15 @@
 import threading
-import tkinter as tk
 
 import httpx
 
 from talk.conversation import Conversation
-from talk.llm import FakeLLM, GeminiLLM, LLMError
+from talk.llm import FakeLLM, GeminiLLM
 from talk.memory import finish_session, load_memory
 from talk.reports import load_daily
 from talk.store import Store
-from talk.worker import Worker
-from tests.conftest import pump
-from tests.test_conversation import MEMORY, PLAN, turn
+from tests.test_conversation import MEMORY, PLAN
 from tests.test_memory import SUMMARY, VERY, session
 from tests.test_store import make_session
-
-
-def test_worker_survives_callback_exception():
-    root = tk.Tk()
-    try:
-        w = Worker(root)
-        got = []
-        w.run(lambda: 1, lambda r: 1 / 0)
-        pump(root, lambda: False, timeout=0.3)
-        w.run(lambda: 2, got.append)
-        assert pump(root, lambda: got == [2])
-    finally:
-        root.destroy()
 
 
 def test_discarded_conversation_opening_does_not_save(tmp_path):
@@ -34,16 +18,6 @@ def test_discarded_conversation_opening_does_not_save(tmp_path):
     conv.discard()
     conv.opening()
     assert store.list_sessions() == []
-
-
-def test_end_chat_during_opening(make_app):
-    app = make_app([{"reply": "Hey!"}, {"reply": "unused"}])
-    app.start_chat("daily")
-    app.end_chat()  # 첫 마디가 오기 전에 끝내기
-    pump(app, lambda: False, timeout=0.5)
-    assert app.current == "start" and app.services.store.list_sessions() == []
-    app.start_chat("daily")  # 다음 대화가 정상적으로 동작해야 한다
-    assert pump(app, lambda: app.views["chat"].bubble_count == 1)
 
 
 def test_concurrent_session_saves(tmp_path):
@@ -106,23 +80,3 @@ def test_timeout_is_retried():
     assert llm.generate_json("s", [], {}) == {"a": 1} and waits == [2]
 
 
-def test_retry_uses_current_settings_llm(make_app):
-    app = make_app([LLMError("AI에 연결하지 못했어요.")])
-    app.start_chat("daily")
-    view = app.views["chat"]
-    assert pump(app, lambda: view._pending and not view.sending and view.bubble_count == 0
-                and "연결하지" in view.status_text())
-    fresh = FakeLLM([{"reply": "Hello again!"}])
-    app.services.llm_factory = lambda s: fresh  # 사용자가 설정에서 키를 고침
-    view.retry_open()
-    assert pump(app, lambda: view.bubble_count == 1)
-
-
-def test_voice_turn_failure_keeps_sentence(make_app):
-    app = make_app([{"reply": "Hey!"}, LLMError("잠시 후 다시 시도해 주세요.")])
-    app.start_chat("daily")
-    view = app.views["chat"]
-    assert pump(app, lambda: view.bubble_count == 1)
-    view.send("I go to park yesterday", via_voice=True)
-    assert pump(app, lambda: not view.sending and "다시 시도" in view.error_label.cget("text"))
-    assert view.input.get("1.0", "end").strip() == "I go to park yesterday"

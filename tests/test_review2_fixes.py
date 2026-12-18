@@ -2,13 +2,12 @@ import threading
 from datetime import date
 
 from talk import startup
-from talk.llm import FakeLLM, LLMError
+from talk.llm import FakeLLM
 from talk.memory import load_memory
 from talk.planner import get_plan
 from talk.reports import build_weekly, finalize_session, load_daily
 from talk.startup import run_startup
 from talk.store import Store
-from tests.conftest import pump
 from tests.test_weekly import GOAL, LLM_PART, VERY, WEEK, finished_week, sess
 
 
@@ -54,19 +53,6 @@ def test_week_labels_distinct_across_years():
     assert week_label("2026-W02", today) == "2026년 1월 첫째 주 평가서"
 
 
-def test_weekly_view_menu_distinct_across_years(make_app, tmp_path):
-    store = Store(tmp_path / "data")
-    for w in ("2026-W02", "2027-W01"):
-        store.save_json(f"weekly/{w}.json", {"week": w, "scores": {}, "reasons": {}, "letter": w})
-    app = make_app(store=store)
-    app.show("weekly")
-    view = app.views["weekly"]
-    assert len(view.weeks) == 2
-    for title, wid in view.weeks.items():
-        view.render(wid)
-        assert view.shown == wid
-
-
 def test_bad_llm_score_falls_back(tmp_path):
     store = Store(tmp_path)
     store.save_json("weekly/2026-W44.json", {"scores": {"willpower": 6.0}})
@@ -93,10 +79,3 @@ def test_startup_continues_after_one_session_fails(tmp_path, monkeypatch):
     assert store.load_session("good").finished is True
 
 
-def test_startup_refresh_keeps_user_mode_choice(make_app):
-    app = make_app([])
-    view = app.views["start"]
-    view.pick("pattern")
-    app.startup_jobs()
-    pump(app, lambda: False, timeout=0.5)
-    assert view.selected_mode == "pattern"

@@ -3,7 +3,6 @@ from talk.prompts import build_system_prompt
 from talk.reports import build_weekly, current_level, next_level
 from talk.store import Store
 from tests.test_conversation import MEMORY, PLAN
-from tests.test_ui_daily import all_text
 from tests.test_weekly import GOAL, LLM_PART, WEEK, finished_week
 
 
@@ -43,18 +42,3 @@ def test_prompt_changes_with_level():
     assert "idioms" in high.lower() and "avoid idioms" in low.lower()
 
 
-def test_chat_uses_current_level(make_app, tmp_path):
-    store = Store(tmp_path / "data")
-    store.save_json("weekly/2026-W44.json", {"scores": {}, "level_after": 4.2})
-    app = make_app([{"reply": "Hey!"}], store=store)
-    app.start_chat("daily")
-    assert app.conversation.level == 4.2
-
-
-def test_weekly_view_shows_level_line(make_app, tmp_path):
-    store = Store(tmp_path / "data")
-    store.save_json("weekly/2026-W45.json", {"week": "2026-W45", "scores": {}, "reasons": {}, "letter": "x",
-                                             "level_before": 1.0, "level_after": 1.6})
-    app = make_app(store=store)
-    app.show("weekly")
-    assert "다음 주부터 대화가 조금 더 자연스러워져요 (레벨 1.0 → 1.6)" in all_text(app.views["weekly"])

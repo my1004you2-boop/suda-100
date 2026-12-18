@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-Mode = Literal["daily", "business", "verb", "pattern"]
+Mode = Literal["daily", "business", "verb", "pattern", "custom"]   # custom = 커스텀 페르소나
 Style = Literal["ai_story", "role_swap", "ai_secret", "ai_disagree", "user_first", "goal_roleplay"]
 
 MODES: list[str] = ["daily", "business", "verb", "pattern"]
@@ -23,6 +23,7 @@ class Correction(_Json):
     native: str
     why_ko: str
     extend: str | None = None
+    alt: str | None = None          # "이렇게도 말해요": 같은 뜻의 다른 자연스러운 표현
 
 
 @dataclass
@@ -32,6 +33,10 @@ class Mistake(_Json):
     native: str
     area: str
     voice_sensitive: bool = False
+    error_type: str = ""            # 세부 종류 (prompts.ERROR_TYPES). 단어장 필터와 리포트가 같이 쓴다
+    expr: str = ""                  # 단어장에 저장할 표현 (예: "have (food)")
+    meaning_ko: str = ""
+    stage: str | None = None        # colloquial | slang | idiom | None
 
 
 @dataclass
@@ -87,6 +92,9 @@ class Session(_Json):
     finished: bool = False
     model: str = ""            # 판정한 Gemini 모델 (분석용, 옛 파일은 "")
     prompt_version: str = ""   # prompts.PROMPT_VERSION
+    practice: list[str] = field(default_factory=list)   # 단어장·사전에서 고른 연습 표현 (없으면 [])
+    persona: dict | None = None   # 커스텀 페르소나 대화면 그때의 페르소나 사본 (페르소나를 지워도 남는다)
+    promo: dict | None = None   # 승급전이면 결과 {rank, mission, expressions, used, corrections, result}
 
     @classmethod
     def from_dict(cls, d: dict) -> "Session":

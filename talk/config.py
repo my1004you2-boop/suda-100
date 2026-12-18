@@ -20,10 +20,14 @@ class Settings:
     model: str = "gemini-3.5-flash-lite"
     daily_goal_min: int = 20
     voice: str = "en-US-AvaMultilingualNeural"
-    speed: Literal["slow", "normal", "native"] = "normal"
+    speed: Literal["slow", "normal", "native"] | float = "normal"   # 숫자면 배속 (예: 0.9)
     auto_read: bool = False
     mic_device: int | None = None
     whisper_model: str = "base.en"
+    theme: Literal["light", "dark", "system"] = "system"   # 화면 테마. system은 Windows 설정을 따른다
+
+
+THEMES = ("light", "dark", "system")
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> Settings:
@@ -34,7 +38,10 @@ def load_settings(path: Path = SETTINGS_PATH) -> Settings:
     if not isinstance(raw, dict):
         return Settings()
     known = {f.name for f in fields(Settings)}
-    return Settings(**{k: v for k, v in raw.items() if k in known})
+    s = Settings(**{k: v for k, v in raw.items() if k in known})
+    if s.theme not in THEMES:
+        s.theme = "system"
+    return s
 
 
 def save_settings(s: Settings, path: Path = SETTINGS_PATH) -> None:
