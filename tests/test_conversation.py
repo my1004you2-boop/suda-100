@@ -189,3 +189,21 @@ def test_prompt_hides_broad_legacy_keys():
     p = build_system_prompt("daily", PLAN, {**MEMORY, "mistakes": mistakes}, 0)
     assert "natural_phrasing" in BROAD_KEYS
     assert 'natural_phrasing = "' not in p and 'very + verb = "' in p
+
+
+def test_profile_goes_into_prompt():
+    from talk.prompts import profile_text
+
+    p = build_system_prompt("daily", PLAN, MEMORY, 0, profile={"name": "도연", "level": "beginner",
+                                                                "goals": ["여행"], "interests": "요리"})
+    assert "USER PROFILE" in p and "도연" in p and "a beginner" in p and "여행" in p and "요리" in p
+    assert "USER PROFILE" not in build_system_prompt("daily", PLAN, MEMORY, 0)
+    assert profile_text({"name": "", "level": "x", "goals": [], "interests": ""}) == ""
+
+
+def test_conversation_passes_profile(tmp_path):
+    store = Store(tmp_path)
+    llm = FakeLLM([{"reply": "Hi Doyeon!"}])
+    conv = Conversation(llm, store, PLAN, "daily", MEMORY, now=lambda: NOW, profile={"name": "도연"})
+    conv.opening()
+    assert "도연" in llm.calls[0][0]

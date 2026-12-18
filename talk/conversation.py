@@ -43,8 +43,9 @@ def _parse_turn(data: dict) -> TurnResult:
 
 class Conversation:
     def __init__(self, llm: LLM, store: Store, plan: DayPlan, mode: str, memory: dict, now=datetime.now,
-                 level: float = 1.0):
+                 level: float = 1.0, profile: dict | None = None):
         self.level = level
+        self.profile = profile
         self.llm, self.store, self.plan, self.mode, self.memory, self.now = llm, store, plan, mode, memory, now
         started = now()
         self.session = Session(
@@ -60,7 +61,8 @@ class Conversation:
         self.discarded = True
 
     def _system(self) -> str:
-        return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level)
+        return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level,
+                                   self.profile)
 
     def _question_streak(self) -> int:
         n = 0

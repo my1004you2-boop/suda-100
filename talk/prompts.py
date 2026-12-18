@@ -7,7 +7,7 @@ _NSTR = {"type": "STRING", "nullable": True}
 _BOOL = {"type": "BOOLEAN"}
 
 # 프롬프트나 응답 모양을 바꾸면 올린다. 세션마다 기록해서 분석 때 판정 기준이 바뀐 시점을 알 수 있게 한다.
-PROMPT_VERSION = "2026-11-05"
+PROMPT_VERSION = "2026-12-19"   # 프로필(이름·수준·목표·관심 주제) 추가
 
 # 실수 종류는 이 중 하나로만 기록한다 (자유 문자열이면 집계가 안 된다)
 AREAS = ("grammar", "vocabulary", "expression", "spelling")
@@ -106,8 +106,31 @@ def _known_keys(mistakes: dict) -> str:
     return "\n".join(f'  {k} = "{mistakes[k].get("native", "")}"' for k in recent) or "  (none)"
 
 
+PROFILE_LEVEL_TEXT = {
+    "beginner": "a beginner (short, simple sentences)",
+    "intermediate": "intermediate (can hold everyday conversations)",
+    "advanced": "advanced (can discuss and talk about work)",
+}
+
+
+def profile_text(profile: dict | None) -> str:
+    """사용자가 적은 프로필을 프롬프트 한 단락으로. 없으면 ""."""
+    if not profile:
+        return ""
+    lines = []
+    if profile.get("name"):
+        lines.append(f"The user's name is {profile['name']}. Use it now and then, naturally (romanize a Korean name).")
+    if profile.get("level") in PROFILE_LEVEL_TEXT:
+        lines.append(f"They describe their English as {PROFILE_LEVEL_TEXT[profile['level']]}.")
+    if profile.get("goals"):
+        lines.append("Their learning goals: " + ", ".join(profile["goals"]) + ".")
+    if profile.get("interests"):
+        lines.append("Their interests (good material for small talk and examples): " + profile["interests"] + ".")
+    return ("USER PROFILE: " + " ".join(lines)) if lines else ""
+
+
 def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_streak: int,
-                        level: float = 1.0) -> str:
+                        level: float = 1.0, profile: dict | None = None) -> str:
     topic = plan.topics.get(mode, "")
     targets = memory.get("mistakes", {})
     target_lines = [f"- \"{targets[k]['native']}\" (instead of \"{targets[k]['original']}\")"
@@ -120,6 +143,7 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "Talk like a real person, not a teacher. Never lecture. Never rush them. Never mention scores, levels or "
         "tests.",
         level_guide(level),
+        profile_text(profile),
         "MODE: " + MODE_TEXT[mode].format(topic=topic, verb=plan.verb, patterns=", ".join(plan.patterns)),
         "STYLE: " + STYLE_TEXT[plan.style],
         "Never ask more than two questions in a row across your turns. Mix in your own stories, reactions "
@@ -160,7 +184,7 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "voice_sensitive = true only when the message came from speech recognition and the error is about "
         "articles, word endings or similar-sounding words.\n"
         "- targets_used_correctly: hidden-practice keys the user just used correctly.")
-    return "\n\n".join(parts)
+    return "\n\n".join(p for p in parts if p)
 
 
 def opening_instruction(long_absence_days: int | None, style: str) -> str:
