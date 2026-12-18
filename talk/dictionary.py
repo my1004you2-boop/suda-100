@@ -14,6 +14,7 @@ from talk.llm import LLM, LLMError
 from talk.store import Store
 
 CACHE_FILE = "dict_cache.json"
+RECENT_FILE = "dict_recent.json"
 FREE_DICT_URL = "https://api.dictionaryapi.dev/api/v2/entries/en/{word}"
 
 POS_KO = {"noun": "명사", "verb": "동사", "adjective": "형용사", "adverb": "부사", "pronoun": "대명사",
@@ -40,6 +41,64 @@ EXPLAIN_PROMPT = (
     "explaining what it means IN THIS SENTENCE, stage = colloquial, slang or idiom if it is one, else null."
 )
 
+_SCOPE = {"type": "STRING", "enum": ["ok", "caution", "avoid"]}
+ENTRY_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "found": {"type": "BOOLEAN"},
+        "headword": {"type": "STRING"},
+        "pos": {"type": "STRING"},
+        "stage": {"type": "STRING", "enum": ["colloquial", "slang", "idiom"], "nullable": True},
+        "usage_scope": {"type": "OBJECT", "properties": {"friend": _SCOPE, "work": _SCOPE, "formal": _SCOPE},
+                        "required": ["friend", "work", "formal"]},
+        "senses": {"type": "ARRAY", "items": {
+            "type": "OBJECT",
+            "properties": {"meaning_ko": {"type": "STRING"}, "example_en": {"type": "STRING"},
+                           "example_ko": {"type": "STRING"}},
+            "required": ["meaning_ko", "example_en", "example_ko"]}},
+        "common_mistake": {"type": "OBJECT", "nullable": True,
+                           "properties": {"wrong": {"type": "STRING"}, "right": {"type": "STRING"}},
+                           "required": ["wrong", "right"]},
+        "similar": {"type": "ARRAY", "items": {
+            "type": "OBJECT", "properties": {"text": {"type": "STRING"}, "meaning_ko": {"type": "STRING"}},
+            "required": ["text", "meaning_ko"]}},
+    },
+    "required": ["found", "headword", "pos", "usage_scope", "senses", "similar"],
+}
+ENTRY_PROMPT = (
+    "You are an English-Korean learner's dictionary for a Korean adult learning conversational English. "
+    "Look up the English word or phrase. Return JSON: found = false if it is not real English. headword = the "
+    "dictionary form. pos = part of speech in English (noun, verb, adjective, adverb, phrase, phrasal verb, "
+    "idiom, interjection ...). stage = colloquial, slang or idiom if it is one, else null. usage_scope: is it "
+    "fine (ok), risky (caution) or wrong (avoid) with friends, at work/in emails, and in formal documents. "
+    "senses = the 1-3 most common meanings, each with a short Korean meaning, a natural everyday English "
+    "example and its natural Korean translation. common_mistake = a typical Korean learner's mistake with it "
+    "(wrong → right), or null. similar = up to 3 similar expressions with short Korean meanings."
+)
+
+KO_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "options": {"type": "ARRAY", "items": {
+            "type": "OBJECT",
+            "properties": {"text": {"type": "STRING"}, "situation": {"type": "STRING"},
+                           "desc_ko": {"type": "STRING"}, "example_en": {"type": "STRING"},
+                           "natural": {"type": "BOOLEAN"},
+                           "stage": {"type": "STRING", "enum": ["colloquial", "slang", "idiom"], "nullable": True}},
+            "required": ["text", "situation", "desc_ko", "example_en", "natural"]}},
+        "practice_ko": {"type": "STRING"},
+    },
+    "required": ["options", "practice_ko"],
+}
+KO_PROMPT = (
+    "The user is Korean and wants to say something in natural English. Given the Korean expression, return "
+    "2-3 English expressions for DIFFERENT situations. For each: text = the expression, situation = a very "
+    "short Korean label (e.g. 일상, 비즈니스, 예약), desc_ko = when to use it in a few Korean words, "
+    "example_en = a natural example sentence, natural = true only for the single most common choice, stage = "
+    "colloquial, slang or idiom if it is one, else null. practice_ko = one short Korean task asking the user to "
+    "use the most natural expression with an AI friend (e.g. 'AI 친구와 주말 약속을 잡아 보세요')."
+)
+
 _lock = threading.Lock()
 
 
@@ -64,7 +123,7 @@ class Dictionary:
     def _put(self, section: str, key: str, value) -> None:
         with _lock:
             c = self._cache()
-            part = c[section]
+            part = c.setdefault(section, {})
             part.pop(key, None)
             part[key] = value
             while len(part) > rules.DICT_CACHE_MAX:
@@ -104,6 +163,79 @@ class Dictionary:
         self._put("ctx", k, out)
         return out
 
+    def entry(self, llm: LLM | None, text: str) -> dict:
+        """사전 화면(영한) 한 항목. AI가 없으면 Free Dictionary의 영어 뜻만."""
+        text = " ".join((text or "").split()).strip(" .,!?;:\"'")
+        k = _key(text)
+        c = self._cache().get("entry", {})
+        data = c.get(k)
+        if data is None and llm is not None:
+            try:
+                raw = llm.generate_json(ENTRY_PROMPT, [("user", text)], ENTRY_SCHEMA)
+            except LLMError as exc:
+                raw, err = None, exc.message_ko
+            else:
+                err = None
+            if raw is not None:
+                data = _clean_entry(raw, text)
+                self._put("entry", k, data)
+            else:
+                data = {"error": err}
+        head = (data or {}).get("headword") or text
+        free = self.free(head) if len(head.split()) == 1 else None
+        out = {"query": text, "headword": head, "ipa": (free or {}).get("ipa", ""), "definitions":
+               (free or {}).get("meanings", [])[:3], "ai": bool(data and data.get("senses"))}
+        if data and "error" not in data:
+            out.update({k2: v for k2, v in data.items() if k2 != "headword"})
+            out["pos_ko"] = POS_KO.get(out.get("pos", "").lower(), out.get("pos", ""))
+        else:
+            out.update({"found": bool(free), "senses": [], "similar": [], "common_mistake": None, "stage": None,
+                        "usage_scope": None, "pos": (free or {}).get("meanings", [{}])[0].get("pos", "") if free
+                        and free.get("meanings") else ""})
+            out["pos_ko"] = POS_KO.get(out["pos"].lower(), out["pos"])
+            if data and data.get("error"):
+                out["ai_error"] = data["error"]
+        return out
+
+    def ko_to_en(self, llm: LLM | None, query: str) -> dict:
+        query = " ".join((query or "").split())
+        k = _key(query)
+        hit = self._cache().get("ko", {}).get(k)
+        if hit:
+            return hit
+        if llm is None:
+            return {"error": "한영 사전은 AI 연결이 필요해요. 설정에서 Gemini API 키를 넣어 주세요."}
+        try:
+            raw = llm.generate_json(KO_PROMPT, [("user", query)], KO_SCHEMA)
+        except LLMError as exc:
+            return {"error": exc.message_ko}
+        opts = []
+        for o in raw.get("options") or []:
+            if isinstance(o, dict) and str(o.get("text") or "").strip():
+                opts.append({"text": str(o["text"]).strip(), "situation": str(o.get("situation") or ""),
+                             "desc_ko": str(o.get("desc_ko") or ""), "example_en": str(o.get("example_en") or ""),
+                             "natural": bool(o.get("natural")),
+                             "stage": o.get("stage") if o.get("stage") in ("colloquial", "slang", "idiom") else None})
+        if opts and not any(o["natural"] for o in opts):
+            opts[0]["natural"] = True
+        out = {"query": query, "options": opts[:3], "practice_ko": str(raw.get("practice_ko") or "")}
+        if opts:
+            self._put("ko", k, out)
+        return out
+
+    # 최근 검색: [{q, dir}] 최근 것이 앞
+    def recent(self) -> list[dict]:
+        r = self.store.load_json(RECENT_FILE, [])
+        return [x for x in r if isinstance(x, dict) and x.get("q")] if isinstance(r, list) else []
+
+    def add_recent(self, q: str, direction: str) -> None:
+        q = " ".join((q or "").split())
+        if not q:
+            return
+        with _lock:
+            r = [x for x in self.recent() if x["q"].lower() != q.lower()]
+            self.store.save_json(RECENT_FILE, ([{"q": q, "dir": direction}] + r)[:rules.DICT_RECENT_MAX])
+
     def lookup(self, llm: LLM | None, text: str, sentence: str = "") -> dict:
         """화면용 한 덩어리. 구(여러 단어)는 Free Dictionary가 거의 없어서 Gemini 설명만 쓴다."""
         text = " ".join((text or "").split()).strip(" .,!?;:\"'")
@@ -125,6 +257,27 @@ class Dictionary:
             "definitions": (entry or {}).get("meanings", [])[:3],
             "found": bool(ctx or entry),
         }
+
+
+def _clean_entry(raw: dict, text: str) -> dict:
+    scope = raw.get("usage_scope") if isinstance(raw.get("usage_scope"), dict) else {}
+    senses = [{"meaning_ko": str(x.get("meaning_ko") or ""), "example_en": str(x.get("example_en") or ""),
+               "example_ko": str(x.get("example_ko") or "")}
+              for x in raw.get("senses") or [] if isinstance(x, dict) and x.get("meaning_ko")][:3]
+    cm = raw.get("common_mistake")
+    return {
+        "found": bool(raw.get("found", True)) and bool(senses),
+        "headword": str(raw.get("headword") or text),
+        "pos": str(raw.get("pos") or ""),
+        "stage": raw.get("stage") if raw.get("stage") in ("colloquial", "slang", "idiom") else None,
+        "usage_scope": {k: scope.get(k) if scope.get(k) in ("ok", "caution", "avoid") else "ok"
+                        for k in ("friend", "work", "formal")},
+        "senses": senses,
+        "common_mistake": {"wrong": str(cm["wrong"]), "right": str(cm["right"])}
+        if isinstance(cm, dict) and cm.get("wrong") and cm.get("right") else None,
+        "similar": [{"text": str(x["text"]), "meaning_ko": str(x.get("meaning_ko") or "")}
+                    for x in raw.get("similar") or [] if isinstance(x, dict) and x.get("text")][:3],
+    }
 
 
 def parse_free(raw) -> dict | None:
