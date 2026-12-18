@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from talk.config import Settings, load_settings  # noqa: E402
 from talk.dictionary import ENTRY_SCHEMA, EXPLAIN_SCHEMA, KO_SCHEMA  # noqa: E402
+from talk.expressions import DAILY_SCHEMA, EXPRESSIONS  # noqa: E402
 from talk.prompts import OPENING_SCHEMA  # noqa: E402
 from talk.services import Services  # noqa: E402
 from talk.store import Store  # noqa: E402
@@ -80,6 +81,8 @@ class PreviewLLM:
             return {**ENTRY, "headword": history[-1][1]} if history[-1][1] != "follow up on" else ENTRY
         if schema is KO_SCHEMA:
             return KO
+        if schema is DAILY_SCHEMA:
+            return EXPRESSIONS[8]
         if "mistakes" in schema.get("properties", {}):
             return TURN
         return {"topic_summary": "Weekend at the Han River.", "new_facts": []}

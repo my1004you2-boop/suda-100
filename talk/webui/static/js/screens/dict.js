@@ -14,6 +14,8 @@ let lastDir = "en";   // 화면을 다시 열어도 고른 방향 유지
 export function render(root, { speech, hasMic, params, go }) {
   let dir = params.dir === "ko" || params.dir === "en" ? params.dir : lastDir;
   let home = null;
+  let today = null;     // 오늘의 표현 (따로 받는다)
+  let lastSimilar = null;
   let busy = false;
   let recording = false;
 
@@ -171,12 +173,15 @@ export function render(root, { speech, hasMic, params, go }) {
 
   function drawSide(similar) {
     layout.classList.remove("full");
+    lastSimilar = similar;
     if (!home) return;
-    const t = home.today;
-    const todayCard = h("article", { class: "card side-card" },
+    const t = today;
+    const todayCard = !t ? h("article", { class: "card side-card" }, h("div", { class: "side-title", text: "오늘의 표현" }), loading())
+      : h("article", { class: "card side-card" },
       h("div", { class: "side-title" }, h("span", { text: "오늘의 표현" }), stageBadge(t.stage)),
       h("button", { class: "today-word en", text: t.text, onclick: () => { setDir("en"); search(t.text); } }),
       h("p", {}, `${t.meaning_ko} — `, h("span", { class: "en", text: `"${t.example}"` })),
+      t.example_ko ? h("p", { class: "muted small", text: t.example_ko }) : null,
       h("div", { class: "scope-tag" },
         h("div", {}, ["friend", "work", "formal"].map((k, n) => [n ? " · " : "",
           h("span", { class: `scope ${t.usage_scope[k]}`, text: `${MARK[t.usage_scope[k]]} ${home.labels.scope[k]}` })])),
@@ -222,6 +227,16 @@ export function render(root, { speech, hasMic, params, go }) {
     drawRecent();
   }
 
+  async function loadToday() {
+    try {
+      today = await call("dict_today");
+    } catch (e) {
+      console.error(e);
+      return;
+    }
+    if (!layout.classList.contains("full")) drawSide(lastSimilar);
+  }
+
   setDir(dir);
   root.append(h("div", { class: "screen wide" },
     h("div", { class: "screen-head" }, h("div", { class: "grow" }, h("h1", { class: "title", text: "사전" })), sub),
@@ -234,6 +249,7 @@ export function render(root, { speech, hasMic, params, go }) {
     drawRecent();
     if (params.q) search(params.q);
     else showStart();
+    loadToday();
   });
   input.focus();
 }

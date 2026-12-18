@@ -333,7 +333,7 @@ def test_dict_search_en_ko_and_home(make_api):
     assert ko["options"][0]["in_vocab"] is True
     home = api.dict_home()
     assert [x["q"] for x in home["recent"]] == ["약속을 잡다", "follow up on"]
-    assert home["today"]["text"]
+    assert api.dict_today()["source"] == "list"   # FakeLLM 응답이 없으면 기본 목록
     assert api.dict_search("", "en")["error"]
 
 

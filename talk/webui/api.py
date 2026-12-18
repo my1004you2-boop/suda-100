@@ -397,9 +397,18 @@ class Api:
 
     # ----- 사전 (6-2) -----
     def dict_home(self) -> dict:
-        today = expressions.today_expression(self._today(), rules.DEFAULT_STAGE)
-        return {"recent": self._dict.recent(), "today": today, "labels": {
+        """최근 검색과 이름표 (빠르게). 오늘의 표현은 dict_today로 따로 (AI를 부를 수 있어 느릴 수 있다)."""
+        return {"recent": self._dict.recent(), "labels": {
             "stages": expressions.STAGE_KO, "scope": expressions.SCOPE_KO, "stage_goal": expressions.STAGE_GOAL}}
+
+    def dict_today(self) -> dict:
+        """오늘의 표현: 하루 한 번 Gemini가 지금 단계에 맞춰 고른다. 키가 없거나 실패하면 기본 목록에서."""
+        llm = self._llm.get() if self._services.settings.api_key else None
+        try:
+            return expressions.daily_expression(self._services.store, llm, self._today(), rules.DEFAULT_STAGE)
+        except Exception:
+            traceback.print_exc()
+            return {**expressions.today_expression(self._today(), rules.DEFAULT_STAGE), "source": "list"}
 
     def _my_sentences(self, text: str, limit: int = 2) -> list[dict]:
         out = []

@@ -5,7 +5,39 @@
 usage_scope = {friend, work, formal} 각각 ok | caution | avoid
 """
 
+import threading
 from datetime import date
+
+from talk.llm import LLM, LLMError
+from talk.store import Store
+
+DAILY_FILE = "today_expression.json"
+DAILY_RECENT = 30   # 최근에 나온 표현은 다시 고르지 않게 이만큼 기억한다
+_lock = threading.Lock()
+
+_SCOPE = {"type": "STRING", "enum": list(("ok", "caution", "avoid"))}
+DAILY_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "text": {"type": "STRING"}, "meaning_ko": {"type": "STRING"},
+        "stage": {"type": "STRING", "enum": ["colloquial", "slang", "idiom"]},
+        "pos": {"type": "STRING"}, "example": {"type": "STRING"}, "example_ko": {"type": "STRING"},
+        "usage_scope": {"type": "OBJECT", "properties": {"friend": _SCOPE, "work": _SCOPE, "formal": _SCOPE},
+                        "required": ["friend", "work", "formal"]},
+        "freshness": {"type": "STRING"}, "region": {"type": "STRING"},
+    },
+    "required": ["text", "meaning_ko", "stage", "pos", "example", "example_ko", "usage_scope", "freshness", "region"],
+}
+DAILY_PROMPT = (
+    "Pick ONE useful English expression of the day for a Korean adult learning conversational English. "
+    "Their current expression stage is {stage} ({stage_ko}); usually pick from this stage, sometimes (about one "
+    "day in four) from the next stage ({next_ko}) as a preview. Prefer expressions native speakers really use "
+    "today. Do not repeat any of these recent ones: {recent}. Return JSON: text, meaning_ko (short Korean "
+    "meaning), stage (colloquial, slang or idiom), pos (short Korean part of speech, e.g. 구동사, 형용사, 감탄, 숙어), "
+    "example (natural English sentence), example_ko (natural Korean translation), usage_scope (ok, caution or "
+    "avoid with friends, at work/in emails, in formal documents), freshness (Korean, e.g. 요즘도 자주 써요, "
+    "조금 옛날 느낌이에요), region (Korean: 미국, 영국 or 공통)."
+)
 
 STAGES = ("colloquial", "slang", "idiom")
 STAGE_KO = {"colloquial": "구어체", "slang": "슬랭", "idiom": "관용구"}
@@ -63,6 +95,45 @@ EXPRESSIONS = [
        "서로 이해한 게 같은지 확인하죠."),
     _e("call it a day", "오늘은 여기까지 하다", "idiom", "숙어", "Let's call it a day.", "오늘은 여기까지 하자."),
 ]
+
+
+def _clean_daily(raw: dict, stage: str) -> dict | None:
+    text = " ".join(str(raw.get("text") or "").split())
+    if not text or not str(raw.get("meaning_ko") or "").strip():
+        return None
+    scope = raw.get("usage_scope") if isinstance(raw.get("usage_scope"), dict) else {}
+    return {"text": text, "meaning_ko": str(raw["meaning_ko"]).strip(),
+            "stage": raw.get("stage") if raw.get("stage") in STAGES else stage,
+            "pos": str(raw.get("pos") or ""), "example": str(raw.get("example") or ""),
+            "example_ko": str(raw.get("example_ko") or ""),
+            "usage_scope": {k: scope.get(k) if scope.get(k) in SCOPE_MARKS else "ok" for k in ("friend", "work", "formal")},
+            "freshness": str(raw.get("freshness") or ""), "region": str(raw.get("region") or "공통")}
+
+
+def daily_expression(store: Store, llm: LLM | None, day: date, stage: str) -> dict:
+    """하루 한 번 Gemini가 지금 단계에 맞춰 고른 '오늘의 표현'. 같은 날엔 저장해 둔 것을 쓴다.
+    키가 없거나 실패하면 기본 목록에서 고른다 (그날 저장하지 않아서 다음에 다시 시도한다)."""
+    with _lock:
+        saved = store.load_json(DAILY_FILE, None)
+        saved = saved if isinstance(saved, dict) else {}
+        if saved.get("date") == day.isoformat() and saved.get("stage") == stage and isinstance(saved.get("expr"), dict):
+            return {**saved["expr"], "source": "ai"}
+        if llm is None:
+            return {**today_expression(day, stage), "source": "list"}
+        recent = [t for t in saved.get("recent", []) if isinstance(t, str)]
+        nxt = STAGES[min(STAGES.index(stage) + 1, len(STAGES) - 1)] if stage in STAGES else "slang"
+        prompt = DAILY_PROMPT.format(stage=stage, stage_ko=STAGE_KO.get(stage, ""), next_ko=STAGE_KO[nxt],
+                                     recent=", ".join(recent) or "(none)")
+        try:
+            expr = _clean_daily(llm.generate_json(prompt, [("user", f"Today is {day.isoformat()}.")], DAILY_SCHEMA),
+                                stage)
+        except LLMError:
+            expr = None
+        if expr is None:
+            return {**today_expression(day, stage), "source": "list"}
+        store.save_json(DAILY_FILE, {"date": day.isoformat(), "stage": stage, "expr": expr,
+                                     "recent": ([expr["text"]] + [t for t in recent if t != expr["text"]])[:DAILY_RECENT]})
+        return {**expr, "source": "ai"}
 
 
 def today_expression(day: date, stage: str | None = None) -> dict:
