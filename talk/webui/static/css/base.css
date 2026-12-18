@@ -67,6 +67,10 @@ h1, h2, h3, p { margin: 0; }
 }
 
 .main { flex: 1; min-width: 0; overflow-y: auto; }
+
+/* 첫 실행 화면처럼 사이드바 없이 가운데에 */
+.shell.bare .sidebar { display: none; }
+.screen.center { margin: 0 auto; max-width: 920px; }
 .screen { padding: 32px 32px 40px; max-width: 1180px; }
 .screen.fill { display: flex; flex-direction: column; height: 100vh; max-width: none; padding-bottom: 20px; }
 
@@ -114,6 +118,7 @@ h1, h2, h3, p { margin: 0; }
   color: var(--text);
   font-weight: 500;
   white-space: nowrap;
+  text-decoration: none;
 }
 .btn:hover { background: var(--surface2); }
 .btn:disabled { opacity: .5; cursor: default; }
@@ -183,8 +188,41 @@ h1, h2, h3, p { margin: 0; }
 .seg button .seg-sub { font-size: 12px; color: var(--sub); }
 .seg button[aria-checked="true"] {
   background: var(--brandtint); color: var(--text); font-weight: 700;
-  border: 2px solid var(--brand);
+  border: 2px solid var(--primary);
 }
+.seg.accent button[aria-checked="true"] { border-color: var(--brand); }
+
+/* 여러 개 고르기 (학습 목표 등) */
+.chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chip-toggle {
+  min-height: var(--touch); padding: 0 18px;
+  border-radius: var(--r-pill); border: 1px solid var(--border2);
+  background: var(--surface); color: var(--text2);
+}
+.chip-toggle:hover { background: var(--surface2); }
+.chip-toggle[aria-pressed="true"] {
+  background: var(--brandtint); color: var(--text); font-weight: 700; border: 2px solid var(--primary);
+}
+.chip-toggle.add { color: var(--sub); }
+
+/* 슬라이더 */
+.range { width: 100%; height: var(--touch); accent-color: var(--primary); background: transparent; cursor: pointer; }
+.field-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.field-row .field-hint { white-space: nowrap; }
+.status { font-size: 13px; min-height: 20px; }
+.status.ok { color: var(--success); }
+.status.warn { color: var(--warning); }
+.status.err { color: var(--error); }
+
+/* 줄 하나짜리 버튼 (예: 프로필·프리셋 관리 ›) */
+.row-btn {
+  display: flex; align-items: center; width: 100%;
+  min-height: 56px; padding: 0 18px; margin-top: 18px;
+  border: 1px solid var(--border2); border-radius: var(--r-btn);
+  background: var(--surface); text-align: left;
+}
+.row-btn:hover { background: var(--surface2); }
+.row-btn .muted { margin-left: auto; margin-right: 10px; font-size: 13px; }
 
 /* 켜고 끄기 */
 .switch { position: relative; width: 52px; height: 30px; flex: none; }

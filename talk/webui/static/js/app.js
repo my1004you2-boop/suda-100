@@ -8,6 +8,8 @@ import * as daily from "./screens/daily.js";
 import * as weekly from "./screens/weekly.js";
 import * as history from "./screens/history.js";
 import * as settings from "./screens/settings.js";
+import * as welcome from "./screens/welcome.js";
+import * as profile from "./screens/profile.js";
 import { soon } from "./screens/soon.js";
 
 const NAV = [
@@ -16,14 +18,22 @@ const NAV = [
 ];
 
 const SCREENS = {
-  home, chat, daily, weekly, history, settings,
+  home, chat, daily, weekly, history, settings, welcome, profile,
   vocab: soon("단어장", "대화에서 고친 표현과 저장한 단어가 여기에 모여요. 다음 업데이트에서 열려요."),
   dict: soon("사전", "영한·한영 사전은 다음 업데이트에서 열려요."),
 };
 
+// 프로필이 없으면(첫 실행) 홈·대화 대신 환영 화면을 보여 준다
+const NEEDS_PROFILE = ["home", "chat"];
+// 사이드바 없이 가운데에 보여 주는 화면
+const isBare = (name, p) => name === "welcome" || (name === "profile" && Boolean(p.onboarding));
+// 사이드바에서 어떤 메뉴를 켤지 (메뉴에 없는 화면)
+const NAV_OF = { profile: "settings", welcome: "home" };
+
 const main = document.getElementById("main");
+const shell = document.querySelector(".shell");
 const nav = document.getElementById("nav");
-let boot = { speech: false, has_mic: false };
+let boot = { speech: false, has_mic: false, needs_onboarding: false };
 let cleanup = null;
 let params = {};
 
@@ -36,11 +46,17 @@ function go(name, p = {}) {
 
 function current() {
   const name = location.hash.replace(/^#\//, "").split("?")[0];
-  return SCREENS[name] ? name : "home";
+  const known = SCREENS[name] ? name : "home";
+  return boot.needs_onboarding && NEEDS_PROFILE.includes(known) ? "welcome" : known;
+}
+
+function hashParams() {
+  const q = location.hash.split("?")[1] || "";
+  return Object.fromEntries(new URLSearchParams(q));
 }
 
 function drawNav() {
-  const name = current();
+  const name = NAV_OF[current()] || current();
   fill(nav, ...NAV.map(([id, label]) => h("a", { href: `#/${id}`, "aria-current": id === name ? "page" : null },
     label, id === "chat" && chat.chatActive() ? h("span", { class: "nav-dot", title: "대화 중", "aria-label": "대화 중" }) : null)));
 }
@@ -49,11 +65,14 @@ function route() {
   if (cleanup) cleanup();
   cleanup = null;
   const name = current();
+  const p = { ...hashParams(), ...params };
+  params = {};
+  shell.classList.toggle("bare", isBare(name, p));
   drawNav();
   fill(main);
   main.scrollTop = 0;
-  const ctx = { params, speech: boot.speech, hasMic: boot.has_mic, go, refreshNav: drawNav };
-  params = {};
+  const ctx = { params: p, speech: boot.speech, hasMic: boot.has_mic, go, refreshNav: drawNav,
+    setOnboarded: () => { boot.needs_onboarding = false; } };
   cleanup = SCREENS[name].render(main, ctx) || null;
 }
 
