@@ -1,0 +1,3 @@
+# 그림·아이콘은 줄 끝 변환을 하지 않는다
+*.ico binary
+*.png binary

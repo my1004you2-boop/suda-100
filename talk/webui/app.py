@@ -35,6 +35,24 @@ def resolved_theme(theme: str) -> str:
     return "dark" if windows_prefers_dark() else "light"
 
 
+def icon_ok(path: Path) -> bool:
+    """Windows가 실제로 읽을 수 있는 아이콘인지. 망가진 아이콘을 넘기면 창이 뜨다가 꺼진다."""
+    if not path.exists():
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        user32.LoadImageW.restype = ctypes.c_void_p
+        handle = user32.LoadImageW(None, str(path), 1, 32, 32, 0x10)   # IMAGE_ICON, LR_LOADFROMFILE
+    except (AttributeError, OSError):
+        return True   # Windows가 아니면 확인하지 않는다
+    if not handle:
+        return False
+    user32.DestroyIcon(ctypes.c_void_p(handle))
+    return True
+
+
 def set_app_id() -> None:
     try:
         import ctypes
@@ -74,4 +92,4 @@ def run() -> None:
             threading.Thread(target=api._startup_jobs, daemon=True).start()
 
     window.events.loaded += on_loaded
-    webview.start(gui="edgechromium", http_server=True, icon=str(ICON) if ICON.exists() else None)
+    webview.start(gui="edgechromium", http_server=True, icon=str(ICON) if icon_ok(ICON) else None)
