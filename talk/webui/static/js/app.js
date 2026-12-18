@@ -102,6 +102,19 @@ async function start() {
   });
 }
 
+// 화면이 부른 Python 쪽에서 예상 못 한 오류가 나면: 알려 주고, 불러오는 중에 멈춘 화면은 다시 시도할 수 있게
+window.addEventListener("unhandledrejection", (e) => {
+  console.error(e.reason);
+  toast("잠깐 문제가 생겼어요. 다시 해 볼까요?", { error: true, actions: [{ label: "다시 시도", run: route }] });
+  const stuck = main.querySelector(".spinner");
+  if (stuck && !main.querySelector(".msg-list")) {
+    fill(main, h("div", { class: "screen" }, h("div", { class: "empty" },
+      h("div", { class: "empty-title", text: "화면을 불러오지 못했어요" }),
+      h("div", { text: "잠시 뒤 다시 시도해 주세요. 계속되면 앱을 다시 켜 주세요." }),
+      h("button", { class: "btn brand pill", text: "다시 시도", onclick: route }))));
+  }
+});
+
 start().catch((e) => {
   console.error(e);
   document.documentElement.classList.remove("booting");

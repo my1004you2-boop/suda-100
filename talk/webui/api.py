@@ -915,10 +915,12 @@ class Api:
                 if known:
                     r.setdefault("freshness", known["freshness"])
                     r.setdefault("region", known["region"])
-                if not r.get("found") and not r.get("ai_error"):
+                if r.get("ai_error") and not r.get("senses") and not r.get("definitions"):
+                    r["error"], r["retry"] = r["ai_error"], True   # 보여 줄 뜻이 하나도 없으면 AI 실패를 알린다
+                elif not r.get("found") and not r.get("ai_error"):
                     r["error"] = "사전에서 찾지 못했어요. 철자를 확인해 주세요."
                 elif not r.get("found"):
-                    r["error"] = r["ai_error"]
+                    r["error"], r["retry"] = r["ai_error"], True
         except Exception:
             traceback.print_exc()
             return {"error": OTHER_FAIL}

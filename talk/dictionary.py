@@ -208,7 +208,7 @@ class Dictionary:
         try:
             raw = llm.generate_json(KO_PROMPT, [("user", query)], KO_SCHEMA)
         except LLMError as exc:
-            return {"error": exc.message_ko}
+            return {"error": exc.message_ko, "retry": True}
         opts = []
         for o in raw.get("options") or []:
             if isinstance(o, dict) and str(o.get("text") or "").strip():

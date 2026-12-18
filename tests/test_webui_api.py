@@ -559,3 +559,12 @@ def test_yesterdays_tip_shows_on_home_and_picker(make_api):
     tip = api.home()["tip"]
     assert tip["mode"] == "verb" and tip["mode_label"] == "동사 강화" and tip["from"] == "어제 리포트"
     assert [m["id"] for m in api.modes()["modes"] if m["recommended"]] == ["verb"]
+
+
+def test_dict_ai_failure_says_so_with_retry(make_api):
+    api = make_api([LLMError("AI가 잠시 바빠요."), LLMError("AI가 잠시 바빠요.")])
+    api._dict._fetch = lambda w: {"word": w, "ipa": "", "meanings": []}   # 사전에는 있지만 뜻이 비어 있음
+    en = api.dict_search("quixotic", "en")
+    assert en["error"] == "AI가 잠시 바빠요." and en["retry"] is True
+    ko = api.dict_search("퇴근하다", "ko")
+    assert ko["error"] == "AI가 잠시 바빠요." and ko["retry"] is True

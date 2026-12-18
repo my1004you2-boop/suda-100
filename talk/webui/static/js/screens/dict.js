@@ -219,7 +219,10 @@ export function render(root, { speech, hasMic, params, go }) {
       busy = false;
     }
     if (r.error) {
-      fill(result, emptyState(r.error, dir === "ko" ? "다른 말로 바꿔서 찾아보세요" : "철자를 확인하거나 한영으로 찾아보세요"));
+      fill(result, r.retry
+        ? emptyState(r.error, "AI 연결이 잠시 안 될 때가 있어요",
+          h("button", { class: "btn brand pill", text: "다시 찾기", onclick: () => search(q) }))
+        : emptyState(r.error, dir === "ko" ? "다른 말로 바꿔서 찾아보세요" : "철자를 확인하거나 한영으로 찾아보세요"));
       drawSide(null);
     } else if (r.direction === "ko") drawKo(r);
     else drawEn(r);
