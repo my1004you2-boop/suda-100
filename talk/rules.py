@@ -31,11 +31,28 @@ PROMO_BONUS_FOR_QUESTS = 1
 PROMO_MIN_MINUTES = 5          # 이만큼 대화 이어 가기
 PROMO_MAX_CORRECTIONS = 3      # 교정 이만큼 이하
 PROMO_TIER_EXPRESSIONS = 2     # 이번 티어 표현 이만큼 쓰기
-# 승급전 미션: 지금 티어(아이언=0 …)에서 다음 티어로 갈 때의 상황
+PROMO_MAX_MINUTES = 10         # 이 시간 안에 조건을 못 채우면 이번 도전은 실패
+PROMO_EXPRESSION_CHOICES = 3   # 이번 티어 표현 후보 수 (이 중 PROMO_TIER_EXPRESSIONS개를 쓰면 통과)
+# 승급전 미션: 지금 티어(아이언=0 …)에서 다음 티어로 갈 때의 상황. role_en은 AI가 맡는 역할
 PROMO_MISSIONS = [
-    "해외 카페에서 처음 만난 사람과 5분 수다", "여행지 숙소에서 문제를 해결하기", "새 동료와 점심 먹으며 스몰토크",
-    "친구에게 주말 계획을 제안하고 설득하기", "단톡방에서 오간 이야기를 말로 풀어 보기", "좋아하는 영상을 친구에게 추천하기",
-    "회의에서 내 의견을 말하고 반대 의견에 답하기", "드라마 속 장면처럼 감정을 담아 대화하기", "처음 만난 사람과 깊은 이야기 나누기",
+    {"title": "해외 카페에서 처음 만난 사람과 5분 수다", "role_ko": "손님",
+     "role_en": "a friendly stranger who just sat next to the user in a cafe abroad; you are a traveler too"},
+    {"title": "여행지 숙소에서 문제를 해결하기", "role_ko": "직원",
+     "role_en": "a hotel front desk clerk; the user's room has a problem they need solved"},
+    {"title": "새 동료와 점심 먹으며 스몰토크", "role_ko": "동료",
+     "role_en": "a new coworker having lunch with the user for the first time"},
+    {"title": "친구에게 주말 계획을 제안하고 설득하기", "role_ko": "친구",
+     "role_en": "the user's friend who is not sure about the weekend plan and needs convincing"},
+    {"title": "단톡방에서 오간 이야기를 말로 풀어 보기", "role_ko": "친구",
+     "role_en": "a friend who missed the group chat and asks the user what happened"},
+    {"title": "좋아하는 영상을 친구에게 추천하기", "role_ko": "친구",
+     "role_en": "a friend looking for something to watch, curious but a little picky"},
+    {"title": "회의에서 내 의견을 말하고 반대 의견에 답하기", "role_ko": "팀장",
+     "role_en": "a team lead in a meeting who politely pushes back on the user's idea"},
+    {"title": "드라마 속 장면처럼 감정을 담아 대화하기", "role_ko": "상대 배우",
+     "role_en": "a character in a TV drama scene with the user; a misunderstanding needs to be cleared up"},
+    {"title": "처음 만난 사람과 깊은 이야기 나누기", "role_ko": "새 친구",
+     "role_en": "someone the user just met at a party who likes to talk about life, work and dreams"},
 ]
 
 # 단 하락: 다이아몬드(61단)부터. 퀘스트를 7일 동안 안 하면 8일째부터 3일마다 1단씩,

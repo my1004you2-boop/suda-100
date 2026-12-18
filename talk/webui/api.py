@@ -10,7 +10,7 @@ import traceback
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
-from talk import expressions, quiz, rank, rules, vocab
+from talk import expressions, promo, quiz, rank, rules, vocab
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
 from talk.dictionary import Dictionary
@@ -120,6 +120,9 @@ class Api:
         self._lock = threading.Lock()
         self._dict = Dictionary(services.store)
         self._goal_checked: str | None = None
+        self._promo: dict | None = None          # 진행 중인 승급전 (self._conv와 함께)
+        self._promo_pending: dict | None = None  # 준비 화면에서 보여 준 표현 후보 (시작할 때 그대로 쓴다)
+        self._promo_result: dict | None = None   # 마지막 승급전 결과 (결과 화면용)
 
     # ----- 준비 -----
     def _setup_speech(self) -> None:
@@ -275,7 +278,7 @@ class Api:
     def _promo_view(self, data: dict, today) -> dict:
         st = rank.promo_status(data, today)
         i = rank.tier_index(data["rank"])
-        st["mission"] = rules.PROMO_MISSIONS[i] if i < len(rules.PROMO_MISSIONS) else ""
+        st["mission"] = rules.PROMO_MISSIONS[min(i, len(rules.PROMO_MISSIONS) - 1)]["title"]
         st["rules"] = [f"{rules.PROMO_MIN_MINUTES}분 이상 대화 이어 가기", f"교정 {rules.PROMO_MAX_CORRECTIONS}번 이하",
                        f"이번 티어 표현 {rules.PROMO_TIER_EXPRESSIONS}개 쓰기"]
         return st
@@ -340,6 +343,143 @@ class Api:
     def _stage(self) -> str:
         return rank.stage_of(self._rank_load()["rank"])
 
+    # ----- 승급전 (5-1~5-4) -----
+    def promo_info(self) -> dict:
+        """승급전 준비(5-1): 미션, 통과 조건, 이번 티어 표현 후보, 남은 기회, 통과 보상."""
+        data, today = self._rank_load(), self._today()
+        r = data["rank"]
+        view = self._rank_view(data)
+        if not rank.is_promo_rank(r):
+            return {"ready": False, "rank": view}
+        i = rank.tier_index(r)
+        mission = rules.PROMO_MISSIONS[min(i, len(rules.PROMO_MISSIONS) - 1)]
+        stage = rank.stage_of(r)
+        if not self._promo_pending or self._promo_pending["rank"] != r:
+            exprs = promo.pick_expressions(vocab.load(self._services.store)["items"], stage, random.Random())
+            self._promo_pending = {"rank": r, "expressions": exprs}
+        exprs = self._promo_pending["expressions"]
+        nxt_stage = rank.stage_of(r + 1)
+        rewards = [f"{view['next_tier']['name']} 배지와 칭호"]
+        if nxt_stage != stage:
+            rewards.append(f"{expressions.STAGE_KO[nxt_stage]} 표현이 열려요 ({' · '.join(rules.STAGE_TOPICS[nxt_stage])})")
+        rewards.append(f"대화가 조금 더 자연스러워져요 (대화 수준 {rank.level_of(r):.1f} → {rank.level_of(r + 1):.1f})")
+        st = rank.promo_status(data, today)
+        return {
+            "ready": True, "rank": view, "mission": mission["title"], "role_ko": mission["role_ko"],
+            "desc": f"{view['tier']['name']} 티어에서 배운 표현으로 대화를 이어 가 보세요. AI가 {mission['role_ko']} 역할을 해요.",
+            "conditions": [
+                {"title": f"{rules.PROMO_MIN_MINUTES}분 이상 대화 이어 가기", "sub": "대답이 끊기지 않게 질문도 해 보세요"},
+                {"title": f"교정 {rules.PROMO_MAX_CORRECTIONS}번 이하",
+                 "sub": f"원어민 표현 카드가 {rules.PROMO_MAX_CORRECTIONS + 1}번 이상 뜨면 실패예요"},
+                {"title": f"이번 티어 표현 {rules.PROMO_TIER_EXPRESSIONS}개 쓰기", "expressions": exprs,
+                 "sub": f"중 {rules.PROMO_TIER_EXPRESSIONS}개"},
+            ],
+            "note": f"{rules.PROMO_MAX_MINUTES}분 안에 조건을 채우면 통과예요. 떨어져도 단은 그대로예요. "
+                    f"내일 다시 {rules.PROMO_TRIES_PER_DAY}번 도전할 수 있어요.",
+            "tries_left": st["tries_left"], "tries_total": st["tries_total"], "rewards": rewards,
+            "chat_active": self._conv is not None,
+        }
+
+    def promo_start(self) -> dict:
+        if not self._services.settings.api_key:
+            return {"need_key": True, "error": NO_KEY}
+        info = self.promo_info()
+        if not info.get("ready"):
+            return {"error": "지금은 승급전 단이 아니에요."}
+        if info["tries_left"] <= 0:
+            return {"error": "오늘 승급전 기회를 다 썼어요. 내일 다시 도전해요."}
+        with self._lock:
+            if self._conv is not None:
+                return {"error": "진행 중인 대화를 먼저 끝내 주세요.", "chat_active": True}
+            store = self._services.store
+            data = self._rank_load()
+            r = data["rank"]
+            stage = rank.stage_of(r)
+            m = rules.PROMO_MISSIONS[min(rank.tier_index(r), len(rules.PROMO_MISSIONS) - 1)]
+            exprs = self._promo_pending["expressions"]
+            profile = load_profile(store)
+            self._conv = Conversation(self._llm.get(), store, get_plan(store, self._today()), DEFAULT_MODE,
+                                      load_memory(store), level=rank.level_of(r),
+                                      profile=asdict(profile) if profile else None, stage=stage,
+                                      mix=rules.STAGE_MIX[stage], mission={**m, "expressions": exprs})
+            view = self._rank_view(data)
+            self._promo = promo.new_attempt(r, m, exprs, view["tier"], view["next_tier"])
+            self._promo_pending = None
+            self._promo_result = None
+        return {"chat": self._chat_info()}
+
+    def _promo_live(self, conv) -> dict:
+        a = self._promo or {}
+        return {"mission": a.get("mission", ""), "role_ko": a.get("role_ko", ""), "rank": a.get("rank"),
+                "next_tier": a.get("next_tier"), "expressions": a.get("expressions", []), "used": a.get("used", []),
+                "corrections": a.get("corrections", 0), "max_corrections": rules.PROMO_MAX_CORRECTIONS,
+                "seconds": conv.session.seconds, "goal_seconds": rules.PROMO_MIN_MINUTES * 60,
+                "max_seconds": rules.PROMO_MAX_MINUTES * 60, "need_expressions": rules.PROMO_TIER_EXPRESSIONS}
+
+    def _promo_check(self, conv, quit: bool = False) -> bool:
+        """조건을 보고 결과가 났으면 단을 바꾸고 대화를 마무리한다. 결과가 났으면 True."""
+        with self._lock:
+            attempt = self._promo
+            if attempt is None or self._conv is not conv:
+                return False
+            v = promo.verdict(attempt, conv.session.seconds, quit=quit)
+            if v is None:
+                return False
+            self._promo, self._conv = None, None
+        store, session = self._services.store, conv.session
+        passed = v == "pass"
+        try:
+            res = rank.promo_result(store, self._today(), passed)
+        except Exception:
+            traceback.print_exc()
+            res = {"error": OTHER_FAIL}
+        new_rank = res.get("rank", attempt["rank"])
+        names = {"time": "대화 시간", "corrections": "교정", "expressions": "이번 티어 표현"}
+        items = []
+        for c in promo.checks(attempt, session.seconds):
+            if c["id"] == "time":
+                text = f"{c['value'] // 60}분 {c['value'] % 60}초"
+            elif c["id"] == "corrections":
+                text = f"{c['value']}번"
+            else:
+                text = f"{c['value']}개"
+            items.append({"id": c["id"], "label": names[c["id"]], "value": text, "ok": c["ok"]})
+        tier = rank.tier_info(rank.tier_index(new_rank))
+        missed = sum(not x["ok"] for x in items)
+        result = {
+            "passed": passed, "quit": quit and not passed, "rank": new_rank, "tier": tier,
+            "prev_tier": attempt["tier"], "mission": attempt["mission"], "checks": items, "missed": missed,
+            "tries_left": rank.promo_status(self._rank_load(), self._today())["tries_left"],
+            "used": attempt["used"], "error": res.get("error"),
+        }
+        if passed:
+            old_stage, new_stage = rank.stage_of(attempt["rank"]), rank.stage_of(new_rank)
+            result["rewards"] = [f"{tier['name']} 배지와 칭호를 받았어요"]
+            if old_stage != new_stage:
+                result["rewards"].append(f"{expressions.STAGE_KO[new_stage]} 표현이 열렸어요")
+                result["stage_unlocked"] = expressions.STAGE_KO[new_stage]
+            result["rewards"].append(f"대화 수준이 {rank.level_of(new_rank):.1f}로 올랐어요")
+        else:
+            result["tips"] = promo.tips(session)
+        session.promo = {"rank": attempt["rank"], "mission": attempt["mission"], "expressions": attempt["expressions"],
+                         "used": attempt["used"], "corrections": attempt["corrections"],
+                         "result": "pass" if passed else "fail", "quit": result["quit"]}
+        self._promo_result = result
+        threading.Thread(target=self._finish_promo_session, args=(conv,), daemon=True).start()
+        self._emit({"type": "promo_done", "passed": passed})
+        return True
+
+    def _finish_promo_session(self, conv) -> None:
+        try:
+            finalize_session(self._llm.get(), self._services.store, conv.session)
+            self._rank_refresh()
+        except Exception:
+            traceback.print_exc()   # 다음에 앱을 켤 때 다시 정리한다
+
+    def promo_last(self) -> dict:
+        """승급전 결과(5-3 성공, 5-4 아쉬움). 없으면 {}."""
+        return self._promo_result or {}
+
     def _modes(self, plan) -> list[dict]:
         return [{"id": m, "label": MODE_LABELS[m], "desc": MODE_DESC[m], "topic": plan.topics[m],
                  "default": m == DEFAULT_MODE, "recommended": m == plan.recommended} for m in MODE_LABELS]
@@ -363,8 +503,11 @@ class Api:
         conv = self._conv
         if conv is None:
             return None
-        return {"mode": conv.mode, "mode_label": MODE_LABELS[conv.mode], "topic": conv.session.topic,
+        info = {"mode": conv.mode, "mode_label": MODE_LABELS[conv.mode], "topic": conv.session.topic,
                 "messages": _messages(conv.session)}
+        if self._promo is not None:
+            info["promo"] = self._promo_live(conv)
+        return info
 
     def start_chat(self, mode: str, practice: list | None = None) -> dict:
         """practice: 단어장·사전에서 고른 연습 표현 (대화에 자연스럽게 녹인다)."""
@@ -420,8 +563,15 @@ class Api:
         self._auto_read(ai.text)
         saved, used = self._vocab_after_turn(conv, user, conv.session.turns[-1])
         expr_used = self._quest_after_turn(conv, user.text)
-        return {"messages": [{**user.to_dict(), "autosaved": bool(saved) and user.correction is not None},
-                             ai.to_dict()], "saved": saved, "used": used, "expr_used": expr_used}
+        out = {"messages": [{**user.to_dict(), "autosaved": bool(saved) and user.correction is not None},
+                            ai.to_dict()], "saved": saved, "used": used, "expr_used": expr_used}
+        attempt = self._promo
+        if attempt is not None and conv is self._conv:
+            out["promo_used"] = promo.on_turn(attempt, user.text, user.correction)
+            out["promo_correction"] = promo.is_correction(user.text, user.correction)
+            out["promo"] = self._promo_live(conv)
+            out["promo_done"] = self._promo_check(conv)
+        return out
 
     def _quest_after_turn(self, conv: Conversation, text: str) -> str | None:
         """'오늘의 표현 써먹기' 퀘스트: 쓴 문장에 오늘의 표현이 있으면 체크하고 보상을 확인한다."""
@@ -466,10 +616,20 @@ class Api:
             threading.Thread(target=self._rank_refresh, args=(live,), daemon=True).start()
         ready = bool(self._services.speech_enabled and self._has_mic and self._transcriber
                      and self._transcriber.ready)
-        return {"done": done, "goal": goal, "mic_ready": ready}
+        out = {"done": done, "goal": goal, "mic_ready": ready}
+        if conv is not None and self._promo is not None:
+            out["promo"] = self._promo_live(conv)
+            out["promo_done"] = self._promo_check(conv)
+        return out
 
     def end_chat(self) -> dict:
         """대화를 마무리한다. 내가 한 말이 없으면 버리고 홈으로, 있으면 정리한 뒤 일일 리포트로."""
+        if self._promo is not None and self._conv is not None:   # 승급전 '도전 그만하기'
+            conv = self._conv
+            if any(m.role == "user" for m in conv.session.messages):
+                return {"go": "promo_result" if self._promo_check(conv, quit=True) else "home"}
+            with self._lock:
+                self._promo = None
         with self._lock:
             conv, self._conv = self._conv, None
         if conv is None:

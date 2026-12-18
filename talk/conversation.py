@@ -54,16 +54,18 @@ def _parse_turn(data: dict) -> TurnResult:
 class Conversation:
     def __init__(self, llm: LLM, store: Store, plan: DayPlan, mode: str, memory: dict, now=datetime.now,
                  level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
-                 stage: str | None = None, mix: dict | None = None):
+                 stage: str | None = None, mix: dict | None = None, mission: dict | None = None):
         self.level = level
         self.stage, self.mix = stage, mix
+        self.mission = mission   # 승급전: {title, role_en, expressions}
         self.profile = profile
         self.practice = [p.strip() for p in practice or [] if p and p.strip()][:MAX_PRACTICE]
         self.llm, self.store, self.plan, self.mode, self.memory, self.now = llm, store, plan, mode, memory, now
         started = now()
         self.session = Session(
             id=new_session_id(started), date=started.date().isoformat(), mode=mode,
-            topic=("표현 연습 · " + ", ".join(self.practice[:3])) if self.practice else plan.topics.get(mode, ""),
+            topic=("승급전 · " + mission["title"]) if mission else
+            ("표현 연습 · " + ", ".join(self.practice[:3])) if self.practice else plan.topics.get(mode, ""),
             style=plan.style, practice=list(self.practice), started=started.isoformat(timespec="seconds"),
             seconds=0, model=getattr(llm, "model", ""), prompt_version=PROMPT_VERSION,
         )
@@ -76,7 +78,7 @@ class Conversation:
 
     def _system(self) -> str:
         return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level,
-                                   self.profile, self.practice, self.stage, self.mix)
+                                   self.profile, self.practice, self.stage, self.mix, self.mission)
 
     def _question_streak(self) -> int:
         n = 0
@@ -101,7 +103,11 @@ class Conversation:
         return days if days > LONG_ABSENCE_DAYS else None
 
     def opening(self) -> str:
-        system = self._system() + "\n\n" + opening_instruction(self._absence_days(), self.plan.style)
+        if self.mission:   # 승급전은 역할대로 먼저 말을 건다
+            system = self._system() + "\n\nStart the scene now, in character, with your first line (reply, and " \
+                "reply_ko = its natural Korean translation)."
+        else:
+            system = self._system() + "\n\n" + opening_instruction(self._absence_days(), self.plan.style)
         data = self.llm.generate_json(system, [], OPENING_SCHEMA)
         text = data.get("reply")
         if not isinstance(text, str) or not text.strip():

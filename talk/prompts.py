@@ -7,7 +7,7 @@ _NSTR = {"type": "STRING", "nullable": True}
 _BOOL = {"type": "BOOLEAN"}
 
 # 프롬프트나 응답 모양을 바꾸면 올린다. 세션마다 기록해서 분석 때 판정 기준이 바뀐 시점을 알 수 있게 한다.
-PROMPT_VERSION = "2026-12-19c"  # 단어장·사전에서 고른 연습 표현(practice) 추가
+PROMPT_VERSION = "2026-12-19d"  # 표현 단계 비중(stage), 승급전 역할극(mission) 추가
 
 # 실수 종류는 이 중 하나로만 기록한다 (자유 문자열이면 집계가 안 된다)
 AREAS = ("grammar", "vocabulary", "expression", "spelling")
@@ -158,7 +158,7 @@ def stage_guide(stage: str | None, mix: dict | None) -> str:
 
 def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_streak: int,
                         level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
-                        stage: str | None = None, mix: dict | None = None) -> str:
+                        stage: str | None = None, mix: dict | None = None, mission: dict | None = None) -> str:
     topic = plan.topics.get(mode, "")
     targets = memory.get("mistakes", {})
     target_lines = [f"- \"{targets[k]['native']}\" (instead of \"{targets[k]['original']}\")"
@@ -190,6 +190,8 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
             + "\n".join(f'- "{p}"' for p in practice)
             + "\nSet up natural situations where they need them, one at a time. You may model one yourself once. "
               "When they use one well, react naturally and move on to the next.")
+    if mission:
+        parts.append(promo_text(mission))
     if memory.get("facts"):
         parts.append("What you know about the user: " + "; ".join(memory["facts"]))
     if recent:
@@ -225,6 +227,16 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "meaning_ko = its short Korean meaning. stage = colloquial, slang or idiom when expr is one, else null.\n"
         "- targets_used_correctly: hidden-practice keys the user just used correctly.")
     return "\n\n".join(p for p in parts if p)
+
+
+def promo_text(mission: dict) -> str:
+    """승급전 역할극. 시험이라는 말은 하지 않고, 교정은 평소처럼 정직하게."""
+    exprs = ", ".join(f'"{e}"' for e in mission.get("expressions", []))
+    return ("PROMOTION ROLE-PLAY (this overrides MODE and STYLE): you are " + mission["role_en"] + ". "
+            "Stay in character for the whole conversation and keep it flowing for at least five minutes: react, "
+            "share your side, and ask about theirs. Give the user natural chances to use these expressions, "
+            "without saying them yourself first and without hinting that this is a test: " + exprs + ". "
+            "Judge corrections exactly as usual; never skip a real mistake to be nice.")
 
 
 def opening_instruction(long_absence_days: int | None, style: str) -> str:

@@ -401,3 +401,74 @@ def test_rank_up_is_announced_to_the_window(make_api):
     api.send(f"I {expr} it")
     assert events and events[-1]["type"] == "rank" and events[-1]["kind"] == "rank_up"
     assert "2단" in events[-1]["message"]
+
+
+def _promo_api(make_api, responses, rank_no=10):
+    from talk import rank
+    api = make_api([OPENING] + list(responses) + [SUMMARY] * 3)
+    data = rank.load(api._services.store, today=TODAY)
+    data["rank"] = rank_no
+    rank.save(api._services.store, data)
+    return api
+
+
+def test_promo_needs_a_promo_rank(make_api):
+    api = _promo_api(make_api, [], rank_no=6)
+    assert api.promo_info()["ready"] is False
+    assert "error" in api.promo_start()
+
+
+def test_promo_pass_moves_to_next_tier(make_api):
+    api = _promo_api(make_api, [turn(), turn()])
+    info = api.promo_info()
+    assert info["ready"] and info["tries_left"] == 3 and len(info["conditions"]) == 3
+    exprs = info["conditions"][2]["expressions"]
+    chat = api.promo_start()["chat"]
+    assert chat["promo"]["expressions"] == exprs and chat["topic"].startswith("승급전")
+    assert "PROMOTION ROLE-PLAY" in api._conv._system()
+    api.opening()
+    r = api.send(f"We could {exprs[0]} today")
+    assert r["promo_used"] == [exprs[0]] and not r["promo_done"]
+    api._conv.session.seconds = 301
+    r = api.send(f"And {exprs[1]} too")
+    assert r["promo_done"] and api._conv is None
+    res = api.promo_last()
+    assert res["passed"] and res["rank"] == 11 and res["tier"]["name"] == "브론즈"
+    assert all(c["ok"] for c in res["checks"])
+    assert api.home()["rank"]["rank"] == 11
+
+
+def test_promo_fails_on_too_many_corrections_and_keeps_rank(make_api):
+    bad = turn(correction={"native": "I went there yesterday.", "why_ko": "과거형", "extend": None})
+    api = _promo_api(make_api, [bad] * (rules_max() + 1))
+    api.promo_start()
+    api.opening()
+    for _ in range(rules_max() + 1):
+        r = api.send("I go there yesterday")
+    assert r["promo_done"]
+    res = api.promo_last()
+    assert not res["passed"] and res["rank"] == 10 and res["tries_left"] == 2
+    assert res["tips"]["items"][0]["right"] == "I went there yesterday."
+
+
+def rules_max():
+    from talk import rules
+    return rules.PROMO_MAX_CORRECTIONS
+
+
+def test_promo_quit_before_talking_does_not_use_a_try(make_api):
+    api = _promo_api(make_api, [turn()])
+    api.promo_start()
+    api.opening()
+    assert api.end_chat() == {"go": "home"}
+    assert api.promo_info()["tries_left"] == 3
+    api.promo_start()
+    api.send("Hi there")
+    assert api.end_chat() == {"go": "promo_result"}
+    assert api.promo_last()["quit"] and api.promo_info()["tries_left"] == 2
+
+
+def test_promo_waits_for_a_running_chat(make_api):
+    api = _promo_api(make_api, [])
+    api.start_chat("daily")
+    assert api.promo_start()["chat_active"]
