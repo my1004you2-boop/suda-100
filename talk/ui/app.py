@@ -1,13 +1,10 @@
-"""수다백단 앱 창: 왼쪽 메뉴와 화면 전환."""
+"""(예전) customtkinter 앱 창. 새 화면은 talk/webui. 새 화면이 기능을 모두 옮겨 받을 때까지 남겨 둔다."""
 
-from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
-from typing import Callable
 
 import customtkinter as ctk
 
-from talk.config import APP_NAME, DATA_DIR, SETTINGS_PATH, Settings, load_settings
+from talk.config import APP_NAME, DATA_DIR, load_settings
 from talk.conversation import Conversation
 from talk.llm import LLM, GeminiLLM
 from talk.memory import load_memory
@@ -23,19 +20,11 @@ from talk.ui.start_view import StartView
 from talk.ui.weekly_view import WeeklyView
 from talk.ui.theme import C, font, label
 from talk.worker import Worker
+from talk.services import Services  # noqa: F401  (예전 경로로 불러오는 코드용)
+from talk.single import already_running  # noqa: F401
 
 MENU = [("start", "오늘 대화"), ("daily", "일일 리포트"), ("weekly", "주간 평가"), ("history", "기록"),
         ("settings", "설정")]
-
-
-@dataclass
-class Services:
-    store: Store
-    settings: Settings
-    llm_factory: Callable[[Settings], LLM]
-    speech_enabled: bool = True
-    settings_path: Path = field(default=SETTINGS_PATH)
-    run_startup: bool = True
 
 
 class App(ctk.CTk):
@@ -169,24 +158,6 @@ class App(ctk.CTk):
         if getattr(self, "_llm_key", None) != key:
             self._llm, self._llm_key = self.services.llm_factory(s), key
         return self._llm
-
-
-_mutex = None
-
-
-def already_running(name: str = "Local\\HoehwaApp") -> bool:
-    """이미 켜져 있으면 그 창을 앞으로 가져오고 True. (눈치백단타이머에서 여러 번 눌러도 창은 하나)"""
-    import ctypes
-
-    global _mutex
-    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, name)
-    if ctypes.windll.kernel32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
-        return False
-    hwnd = ctypes.windll.user32.FindWindowW(None, APP_NAME)
-    if hwnd:
-        ctypes.windll.user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-        ctypes.windll.user32.SetForegroundWindow(hwnd)
-    return True
 
 
 def run() -> None:
