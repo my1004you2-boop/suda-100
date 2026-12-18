@@ -3,7 +3,7 @@ import { call } from "../bridge.js";
 import { emptyState, fill, h, loading, toast } from "../dom.js";
 import { renderMessage } from "../messages.js";
 
-export function render(root, { speech }) {
+export function render(root, { speech, params }) {
   const list = h("div", { class: "card history-list", role: "list" });
   const detail = h("div", { class: "history-detail" }, loading());
   const layout = h("div", { class: "history" }, list, detail);
@@ -38,6 +38,7 @@ export function render(root, { speech }) {
       fill(detail, h("div", { class: "msg-list" }, s.messages.map((m) => renderMessage(m, { onSpeak: speak }))));
       detail.scrollTop = 0;
     }
-    open(items[0].id);
+    // 단어장의 '대화에서 보기'는 #/history?id=세션 으로 온다
+    open(items.some((x) => x.id === params.id) ? params.id : items[0].id);
   });
 }

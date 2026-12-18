@@ -163,6 +163,26 @@ h1, h2, h3, p { margin: 0; }
 .badge.brand { background: var(--brandtint); color: var(--brandtext); }
 .badge.persona { background: var(--personatint); color: var(--persona); }
 .btn.small { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.btn.outline { background: transparent; border: 1.5px solid var(--primary); font-weight: 700; }
+.btn.outline:hover { background: var(--surface2); }
+.btn.round { border-radius: 50%; }
+.btn .svg-ic { margin-right: 6px; }
+.btn.icon .svg-ic { margin-right: 0; }
+.badge.deep { background: var(--primary); color: var(--onprimary); }
+.link-btn.subtle { color: var(--sub); font-weight: 400; }
+.link-btn.danger { color: var(--error); }
+.row-gap { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 16px; }
+.screen.wide { max-width: 1320px; }
+/* 표현 단계 배지 (구어체·슬랭·관용구) */
+.stage-badge {
+  display: inline-flex; align-items: center; gap: 6px; flex: none;
+  padding: 2px 10px; border-radius: var(--r-pill); border: 1px solid var(--border2);
+  background: var(--surface); font-size: 13px; font-weight: 700; color: var(--text);
+}
+.stage-badge i, .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.stage-badge.colloquial i, .dot.colloquial { background: var(--stage-colloquial); }
+.stage-badge.slang i, .dot.slang { background: var(--stage-slang); }
+.stage-badge.idiom i, .dot.idiom { background: var(--stage-idiom); }
 .btn.icon.small { width: 40px; }
 .chip.plain { background: var(--surface2); color: var(--text2); font-weight: 500; border: 1px solid var(--border); }
 

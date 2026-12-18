@@ -51,15 +51,21 @@ export async function resumeIfActive() {
   }
 }
 
-/** 대화 시작. firstText가 있으면 AI 첫 마디 없이 그 문장을 바로 보낸다. */
-export async function startChat(mode, firstText = null, viaVoice = false) {
-  if (st.chat) return goTo("chat");
+/**
+ * 대화 시작. firstText가 있으면 AI 첫 마디 없이 그 문장을 바로 보낸다.
+ * practice: 단어장·사전에서 고른 연습 표현 (대화에 녹여 준다)
+ */
+export async function startChat(mode, { firstText = null, viaVoice = false, practice = null } = {}) {
+  if (st.chat) {
+    if (practice) toast("진행 중인 대화가 있어요. 대화를 끝낸 뒤 다시 눌러 주세요");
+    return goTo("chat");
+  }
   if (st.starting) return;
   st.starting = true;
   drawControls();
   let r;
   try {
-    r = await call("start_chat", mode);
+    r = await call("start_chat", mode, practice);
   } finally {
     st.starting = false;
     drawControls();
@@ -167,7 +173,7 @@ async function send(text = null, viaVoice = false) {
     autoGrow();
   }
   if (!text) return;
-  if (!st.chat) return startChat(ui ? ui.mode : "daily", text, viaVoice);   // 모드를 안 고르고 입력하면 바로 시작
+  if (!st.chat) return startChat(ui ? ui.mode : "daily", { firstText: text, viaVoice });   // 모드를 안 고르고 입력하면 바로 시작
   if (st.sending || st.opening) return;
   st.sending = true;
   st.pendingText = text;

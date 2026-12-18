@@ -10,7 +10,9 @@ import * as history from "./screens/history.js";
 import * as settings from "./screens/settings.js";
 import * as welcome from "./screens/welcome.js";
 import * as profile from "./screens/profile.js";
-import { soon } from "./screens/soon.js";
+import * as vocab from "./screens/vocab.js";
+import * as quiz from "./screens/quiz.js";
+import * as dict from "./screens/dict.js";
 
 const NAV = [
   ["home", "홈"], ["chat", "대화"], ["daily", "일일 리포트"], ["weekly", "주간 리포트"],
@@ -18,9 +20,7 @@ const NAV = [
 ];
 
 const SCREENS = {
-  home, chat, daily, weekly, history, settings, welcome, profile,
-  vocab: soon("단어장", "대화에서 고친 표현과 저장한 단어가 여기에 모여요. 다음 업데이트에서 열려요."),
-  dict: soon("사전", "영한·한영 사전은 다음 업데이트에서 열려요."),
+  home, chat, daily, weekly, history, settings, welcome, profile, vocab, quiz, dict,
 };
 
 // 프로필이 없으면(첫 실행) 홈·대화 대신 환영 화면을 보여 준다
@@ -28,7 +28,7 @@ const NEEDS_PROFILE = ["home", "chat"];
 // 사이드바 없이 가운데에 보여 주는 화면
 const isBare = (name, p) => name === "welcome" || (name === "profile" && Boolean(p.onboarding));
 // 사이드바에서 어떤 메뉴를 켤지 (메뉴에 없는 화면)
-const NAV_OF = { profile: "settings", welcome: "home" };
+const NAV_OF = { profile: "settings", welcome: "home", quiz: "vocab" };
 
 const main = document.getElementById("main");
 const shell = document.querySelector(".shell");
