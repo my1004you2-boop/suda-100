@@ -156,6 +156,14 @@ h1, h2, h3, p { margin: 0; }
   font-size: 13px; font-weight: 700;
   white-space: nowrap;
 }
+.badge {
+  display: inline-flex; align-items: center; flex: none;
+  padding: 3px 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 700; white-space: nowrap;
+}
+.badge.brand { background: var(--brandtint); color: var(--brandtext); }
+.badge.persona { background: var(--personatint); color: var(--persona); }
+.btn.small { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.btn.icon.small { width: 40px; }
 .chip.plain { background: var(--surface2); color: var(--text2); font-weight: 500; border: 1px solid var(--border); }
 
 /* ----- 입력 ----- */
@@ -273,6 +281,15 @@ h1, h2, h3, p { margin: 0; }
   font-size: 14px;
 }
 .toast.error { color: var(--ondeep); }
+.toast.ok::before { content: "✓"; font-weight: 700; color: var(--deepsuccess); }
+.toast-text b { font-weight: 700; }
+.toast-act {
+  min-height: 32px; padding: 0 2px; border: 0; background: none;
+  color: var(--ondeep); font-size: 14px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px;
+}
+.toast-act.accent { color: var(--deepaccent); }
+/* 대화 화면에서는 입력창을 가리지 않게 위로 */
+body.in-chat .toast-area { bottom: 112px; }
 .toast.error::before { content: "!"; font-weight: 700; color: var(--deepaccent); }
 
 .spinner {

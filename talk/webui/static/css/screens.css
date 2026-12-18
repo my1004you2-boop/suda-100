@@ -36,7 +36,6 @@
 .chat-head .title { font-size: 24px; }
 .chat-time { color: var(--sub); font-size: 14px; white-space: nowrap; }
 .chat-time.goal-done { color: var(--success); font-weight: 700; }
-.chat-bar { margin: 4px 0 6px; }
 .chat-alert { min-height: 22px; font-size: 13px; color: var(--error); }
 .chat-alert.info { color: var(--sub); }
 
@@ -100,10 +99,11 @@
 .composer {
   display: flex; align-items: flex-end; gap: 8px;
   padding: 8px;
-  border: 2px solid var(--primary);
+  border: 2px solid var(--border2);
   border-radius: 18px;
   background: var(--surface);
 }
+.composer:focus-within { border-color: var(--primary); }
 .composer .mode-tag { align-self: center; }
 .composer textarea {
   flex: 1; min-height: 44px; max-height: 160px; padding: 10px 8px;
@@ -174,6 +174,78 @@
 .preset-row:first-child { border-top: 0; }
 .preset-row .grow { flex: 1; min-width: 160px; }
 
+/* ===== 대화: 머리, 모드 고르기 (시안 3-1) ===== */
+.chat-topic { color: var(--text2); font-size: 14px; }
+.chat-hint { color: var(--sub); font-size: 13px; }
+.chat-intro { text-align: center; margin: 48px 0 24px; }
+.chat-intro h2 { font-size: 24px; font-weight: 700; letter-spacing: -.01em; margin-bottom: 6px; }
+.chat-intro p { color: var(--sub); font-size: 15px; }
+.chat-intro b { color: var(--text); }
+.mode-pop-host { flex: 1; display: flex; align-items: flex-end; min-height: 0; overflow-y: auto; padding: 4px 0 12px; }
+.mode-pop {
+  width: min(460px, 100%);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+  padding: 12px; box-shadow: 0 12px 32px color-mix(in srgb, var(--deep) 10%, transparent);
+}
+.mode-sec { font-size: 13px; font-weight: 700; color: var(--sub); padding: 6px 12px 8px; }
+.mode-sec.persona { color: var(--persona); }
+.mode-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--touch);
+  padding: 10px 12px; border: 0; border-radius: var(--r-card-sm); background: transparent; text-align: left;
+}
+.mode-row:hover { background: var(--surface2); }
+.mode-row.current { background: var(--brandtint); }
+.mode-row-text { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mode-row-name { font-weight: 700; font-size: 16px; color: var(--text); }
+.mode-row-desc { font-size: 13px; color: var(--sub); }
+.mode-divider { border-top: 1px solid var(--border); margin: 8px 8px; }
+.mode-empty { font-size: 13px; color: var(--sub); padding: 0 12px 8px; }
+.mode-new {
+  width: 100%; min-height: var(--touch); margin-top: 6px; padding: 0 14px; text-align: left;
+  border: 1.5px dashed var(--border2); border-radius: var(--r-card-sm); background: transparent;
+  color: var(--text2); font-size: 15px;
+}
+.mode-new:hover { background: var(--surface2); }
+.mode-btn {
+  flex: none; align-self: center; display: inline-flex; align-items: center; min-height: var(--touch);
+  padding: 0 14px; border-radius: var(--r-btn); border: 1.5px solid var(--primary);
+  background: var(--brandtint); color: var(--text); font-weight: 700; font-size: 15px; white-space: nowrap;
+}
+.mode-btn.static { border-color: transparent; }
+.composer .mic-btn, .composer .send-btn { align-self: center; }
+
+/* ===== 대화: 단어, 점선, 교정 카드 (시안 3-2) ===== */
+.en-text:focus { outline: none; }
+.en-text:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 4px; }
+.w { border-radius: 4px; }
+.vocab-mark { text-decoration: underline dotted var(--sub); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.w.active { box-shadow: 0 0 0 2px var(--brand); background: var(--brandtint); }
+.w.diff { text-decoration: underline; text-decoration-color: var(--text); text-underline-offset: 4px; text-decoration-thickness: 1.5px; }
+.fold-note { color: var(--sub); font-weight: 400; }
+.fold-alt { font-size: 16px; line-height: 1.55; }
+.fold-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* ===== 미니 사전 ===== */
+.minidict {
+  position: fixed; z-index: 40; width: min(340px, calc(100vw - 16px));
+  padding: 16px 18px; border-radius: var(--r-card);
+  background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  box-shadow: 0 16px 40px color-mix(in srgb, var(--deep) 18%, transparent);
+}
+.md-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.md-word { font-size: 20px; font-weight: 700; }
+.md-meta { font-size: 13px; color: var(--sub); }
+.md-play { margin-left: auto; }
+.md-lemma { font-size: 13px; color: var(--sub); margin: -4px 0 6px; }
+.md-meaning { font-size: 16px; margin-bottom: 10px; }
+.md-context { font-size: 13px; color: var(--text2); background: var(--surface2); border-radius: var(--r-btn);
+  padding: 10px 12px; margin-bottom: 12px; }
+.md-def { font-size: 14px; color: var(--text2); margin-bottom: 12px; }
+.md-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.md-hint { font-size: 12px; color: var(--sub); margin-top: 10px; }
+.md-loading { display: flex; align-items: center; gap: 10px; color: var(--sub); font-size: 14px; }
+.md-error { font-size: 14px; color: var(--error); }
+
 /* ===== 설정 ===== */
 .settings-actions { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 20px; }
 .toggle-row { display: flex; align-items: center; gap: 16px; }
@@ -183,5 +255,8 @@
   .history { grid-template-columns: 1fr; }
   .history-list { max-height: 220px; }
   .msg { max-width: 100%; }
+  .chat-hint { display: none; }
+  .chat-intro { margin: 16px 0; }
+  body.in-chat .toast-area { bottom: 150px; }
   .seg { grid-auto-flow: row; }
 }

@@ -45,11 +45,14 @@ export function icon(name) {
   return span;
 }
 
-export function toast(text, { error = false, ms = 5000, actions = [] } = {}) {
+/**
+ * 아래쪽 알림. ok = ✓ 표시, strong = 굵게 붙일 글, actions = [{label, run, accent}]
+ */
+export function toast(text, { error = false, ok = false, strong = "", ms = 5000, actions = [] } = {}) {
   const area = document.getElementById("toasts");
-  const el = h("div", { class: "toast" + (error ? " error" : ""), role: error ? "alert" : "status" },
-    h("span", { text }),
-    actions.map((a) => h("button", { class: "link-btn", style: "color: inherit", text: a.label,
+  const el = h("div", { class: "toast" + (error ? " error" : "") + (ok ? " ok" : ""), role: error ? "alert" : "status" },
+    h("span", { class: "toast-text" }, text, strong ? h("b", { text: strong }) : null),
+    actions.map((a) => h("button", { class: "toast-act" + (a.accent ? " accent" : ""), text: a.label,
       onclick: () => { el.remove(); a.run(); } })));
   area.append(el);
   setTimeout(() => el.remove(), ms);
