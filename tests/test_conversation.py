@@ -221,3 +221,13 @@ def test_mistake_details_parsed_and_cleaned(tmp_path):
     assert (a.error_type, a.expr, a.meaning_ko, a.stage) == ("tense", "went", "갔다", "idiom")
     assert (b.error_type, b.stage) == ("other", None)
     assert (c.error_type, c.expr) == ("", "")
+
+
+def test_practice_expressions_in_prompt_and_session(tmp_path):
+    store = Store(tmp_path)
+    llm = FakeLLM([{"reply": "Hi!"}])
+    conv = Conversation(llm, store, PLAN, "daily", MEMORY, now=lambda: NOW, practice=["make plans", " ", "lowkey"])
+    conv.opening()
+    assert '"make plans"' in llm.calls[0][0] and "PRACTICE REQUEST" in llm.calls[0][0]
+    assert conv.session.practice == ["make plans", "lowkey"]
+    assert conv.session.topic == "표현 연습 · make plans, lowkey"

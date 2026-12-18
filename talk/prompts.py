@@ -7,7 +7,7 @@ _NSTR = {"type": "STRING", "nullable": True}
 _BOOL = {"type": "BOOLEAN"}
 
 # 프롬프트나 응답 모양을 바꾸면 올린다. 세션마다 기록해서 분석 때 판정 기준이 바뀐 시점을 알 수 있게 한다.
-PROMPT_VERSION = "2026-12-19b"  # 교정 세부 종류(error_type)·저장 표현·이렇게도 말해요(alt) 추가
+PROMPT_VERSION = "2026-12-19c"  # 단어장·사전에서 고른 연습 표현(practice) 추가
 
 # 실수 종류는 이 중 하나로만 기록한다 (자유 문자열이면 집계가 안 된다)
 AREAS = ("grammar", "vocabulary", "expression", "spelling")
@@ -142,7 +142,7 @@ def profile_text(profile: dict | None) -> str:
 
 
 def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_streak: int,
-                        level: float = 1.0, profile: dict | None = None) -> str:
+                        level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None) -> str:
     topic = plan.topics.get(mode, "")
     targets = memory.get("mistakes", {})
     target_lines = [f"- \"{targets[k]['native']}\" (instead of \"{targets[k]['original']}\")"
@@ -167,6 +167,12 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         parts.append(
             "HIDDEN PRACTICE: the user often gets these wrong. Without ever saying so, steer the conversation so "
             "they naturally need to say them:\n" + "\n".join(target_lines))
+    if practice:
+        parts.append(
+            "PRACTICE REQUEST: the user chose these expressions to practice today:\n"
+            + "\n".join(f'- "{p}"' for p in practice)
+            + "\nSet up natural situations where they need them, one at a time. You may model one yourself once. "
+              "When they use one well, react naturally and move on to the next.")
     if memory.get("facts"):
         parts.append("What you know about the user: " + "; ".join(memory["facts"]))
     if recent:

@@ -12,6 +12,7 @@ from talk.store import Store, new_session_id
 LONG_ABSENCE_DAYS = 3
 VOICE_HINT = "\n[This message came from speech recognition and may contain recognition errors.]"
 SAVE_EVERY_SECONDS = 30
+MAX_PRACTICE = 8   # '이 표현들로 대화하기'로 한 번에 연습할 표현 수
 
 
 def _area(raw) -> str:
@@ -52,14 +53,16 @@ def _parse_turn(data: dict) -> TurnResult:
 
 class Conversation:
     def __init__(self, llm: LLM, store: Store, plan: DayPlan, mode: str, memory: dict, now=datetime.now,
-                 level: float = 1.0, profile: dict | None = None):
+                 level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None):
         self.level = level
         self.profile = profile
+        self.practice = [p.strip() for p in practice or [] if p and p.strip()][:MAX_PRACTICE]
         self.llm, self.store, self.plan, self.mode, self.memory, self.now = llm, store, plan, mode, memory, now
         started = now()
         self.session = Session(
             id=new_session_id(started), date=started.date().isoformat(), mode=mode,
-            topic=plan.topics.get(mode, ""), style=plan.style, started=started.isoformat(timespec="seconds"),
+            topic=("표현 연습 · " + ", ".join(self.practice[:3])) if self.practice else plan.topics.get(mode, ""),
+            style=plan.style, practice=list(self.practice), started=started.isoformat(timespec="seconds"),
             seconds=0, model=getattr(llm, "model", ""), prompt_version=PROMPT_VERSION,
         )
         self.discarded = False
@@ -71,7 +74,7 @@ class Conversation:
 
     def _system(self) -> str:
         return build_system_prompt(self.mode, self.plan, self.memory, self._question_streak(), self.level,
-                                   self.profile)
+                                   self.profile, self.practice)
 
     def _question_streak(self) -> int:
         n = 0

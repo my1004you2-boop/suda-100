@@ -92,6 +92,7 @@ class Session(_Json):
     finished: bool = False
     model: str = ""            # 판정한 Gemini 모델 (분석용, 옛 파일은 "")
     prompt_version: str = ""   # prompts.PROMPT_VERSION
+    practice: list[str] = field(default_factory=list)   # 단어장·사전에서 고른 연습 표현 (없으면 [])
 
     @classmethod
     def from_dict(cls, d: dict) -> "Session":
