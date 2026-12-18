@@ -12,10 +12,10 @@ def _attempt(exprs=("make plans", "follow up on", "I'm bored")):
 
 def test_pick_expressions_prefers_my_vocab_of_this_stage():
     items = [{"id": "1", "text": "hang out", "stage": "colloquial"}, {"id": "2", "text": "lowkey", "stage": "slang"},
-             {"id": "3", "text": "went", "stage": None}]
+             {"id": "3", "text": "went", "stage": "colloquial"}, {"id": "4", "text": "have (food)", "stage": "colloquial"}]
     out = promo.pick_expressions(items, "colloquial", random.Random(1))
     assert out[0] == "hang out" and len(out) == rules.PROMO_EXPRESSION_CHOICES
-    assert "lowkey" not in out and len({x.lower() for x in out}) == len(out)
+    assert not {"lowkey", "went", "have (food)"} & set(out) and len({x.lower() for x in out}) == len(out)
 
 
 def test_correction_counting_ignores_case_and_apostrophes():

@@ -14,7 +14,9 @@ from talk.prompts import ERROR_TYPES
 def pick_expressions(items: list[dict], stage: str, rng: random.Random, n: int | None = None) -> list[str]:
     """이번 티어 표현 후보: 단어장에서 이 단계 표현(아직 못 외운 것 먼저) → 모자라면 기본 목록에서."""
     n = n or rules.PROMO_EXPRESSION_CHOICES
-    mine = [it for it in items if it.get("stage") == stage and vocab.kind_of(it["text"]) != "grammar"]
+    # 대화에 녹일 수 있는 구문만 (한 단어·문법 교정·"have (food)"처럼 괄호가 있는 것은 뺀다)
+    mine = [it for it in items if it.get("stage") == stage and vocab.kind_of(it["text"]) == "phrase"
+            and "(" not in it["text"]]
     rng.shuffle(mine)
     mine.sort(key=lambda it: vocab.status_of(it) == "mastered")
     out: list[str] = []
