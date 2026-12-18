@@ -1,0 +1,98 @@
+/* 디자인 토큰 — Midnight Tangerine.
+   색은 여기에서만 정한다. 다른 CSS와 JS는 var(--이름)만 쓴다.
+   루트 <html data-theme="light|dark"> 로 전환한다. ("시스템 기본"은 JS가 light/dark 중 하나로 풀어 넣는다) */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #F7F3EA;
+  --surface: #FFFFFF;
+  --surface2: #FBF8F1;
+  --text: #22263D;
+  --text2: #3D4154;
+  --sub: #6E6E76;
+  --border: #E7E0D4;
+  --border2: #D3C9B8;
+  --primary: #22263D;
+  --onprimary: #FFFFFF;
+  --brand: #F0784B;
+  --onbrand: #22263D;
+  --brandtint: #FCE0D3;
+  --brandtext: #B04E28;
+  --userchat: #FCE0D3;
+  --aichat: #FFFFFF;
+  --success: #43856A;
+  --successtint: #E2EFE7;
+  --error: #C44E48;
+  --warning: #C58B32;
+  --deep: #22263D;
+  --ondeep: #F7F3EA;
+  --deepaccent: #F8B28F;
+  --deepsuccess: #8BD3AE;
+  --track: #ECE5D8;
+  --rewardbg: #FBEBCB;
+  --rewardtext: #7E5410;
+  --rewardborder: #D9A94F;
+  --persona: #6B42B8;
+  --personatint: #EFE8FA;
+  --onpersona: #FFFFFF;
+  --done: #22263D;
+  --scrim: rgba(34, 38, 61, .55);
+
+  /* 토큰에서 나온 값 (새 색이 아니라 위 토큰을 가리킨다) */
+  --sidebar: var(--surface);
+  --stage-colloquial: var(--brand);
+  --stage-slang: var(--persona);
+  --stage-idiom: var(--warning);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171B2A;
+  --surface: #22283A;
+  --surface2: #292F43;
+  --text: #F7F3EA;
+  --text2: #D9D6CF;
+  --sub: #A8ADBA;
+  --border: #343B4D;
+  --border2: #4A5269;
+  --primary: #F7F3EA;
+  --onprimary: #171B2A;
+  --brand: #FF916A;
+  --onbrand: #171B2A;
+  --brandtint: #59372F;
+  --brandtext: #FF9C78;
+  --userchat: #59372F;
+  --aichat: #292F43;
+  --success: #75C69E;
+  --successtint: #203A30;
+  --error: #FF827A;
+  --warning: #F4C66A;
+  --deep: #2C3350;
+  --ondeep: #F7F3EA;
+  --deepaccent: #FFB08F;
+  --deepsuccess: #75C69E;
+  --track: #343B4D;
+  --rewardbg: #3D3424;
+  --rewardtext: #F4C66A;
+  --rewardborder: #9A7A3A;
+  --persona: #B79CF0;
+  --personatint: #3A3350;
+  --onpersona: #171B2A;
+  --done: #C9B8A6;
+  --scrim: rgba(8, 10, 18, .7);
+
+  --sidebar: var(--bg);
+}
+
+/* 모양 토큰 */
+:root {
+  --font: "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  --r-card: 18px;
+  --r-card-sm: 14px;
+  --r-btn: 12px;
+  --r-pill: 999px;
+  --touch: 44px;
+  --sidebar-w: 220px;
+  --theme-fade: .25s;
+}

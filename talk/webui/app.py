@@ -1,0 +1,64 @@
+"""수다백단 앱 창(pywebview). 화면은 static/의 HTML·CSS·JS, 일은 Api(talk/webui/api.py)가 한다."""
+
+import threading
+from pathlib import Path
+
+from talk.config import APP_NAME, DATA_DIR, load_settings
+from talk.llm import GeminiLLM
+from talk.services import Services
+from talk.single import already_running
+from talk.store import Store
+from talk.webui.api import Api
+
+STATIC = Path(__file__).resolve().parent / "static"
+# 창이 뜨는 순간 흰 화면이 번쩍이지 않게, 테마의 --bg 색으로 창 바탕을 칠해 둔다 (tokens.css와 같은 값)
+WINDOW_BG = {"light": "#F7F3EA", "dark": "#171B2A"}
+
+
+def windows_prefers_dark() -> bool:
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except OSError:
+        return False
+
+
+def resolved_theme(theme: str) -> str:
+    if theme in ("light", "dark"):
+        return theme
+    return "dark" if windows_prefers_dark() else "light"
+
+
+def run() -> None:
+    if already_running():
+        return
+    import webview
+
+    services = Services(store=Store(DATA_DIR), settings=load_settings(),
+                        llm_factory=lambda s: GeminiLLM(s.api_key, s.model))
+    api = Api(services)
+    try:
+        api._setup_speech()
+    except Exception:
+        services.speech_enabled = False  # 음성 장치가 없어도 채팅은 된다
+
+    window = webview.create_window(
+        APP_NAME, url=str(STATIC / "index.html"), js_api=api,
+        width=1280, height=860, min_size=(480, 560),
+        background_color=WINDOW_BG[resolved_theme(services.settings.theme)],
+        text_select=True,
+    )
+    api._window = window
+
+    started = threading.Event()
+
+    def on_loaded():  # 페이지를 다시 읽어도 시작 정리는 한 번만
+        if not started.is_set():
+            started.set()
+            threading.Thread(target=api._startup_jobs, daemon=True).start()
+
+    window.events.loaded += on_loaded
+    webview.start(gui="edgechromium", http_server=True)
