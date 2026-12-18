@@ -6,7 +6,7 @@ data/vocab.json = {"version": 1, "items": [VocabItem...], "migrated_memory": boo
 import re
 import threading
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from talk import rules
 from talk.store import Store
@@ -169,6 +169,7 @@ def _new_item(text: str, now: datetime, **kw) -> dict:
         "status": "new",
         "used_in_conversation_count": 0,
         "quiz_correct_count": 0,
+        "last_reviewed": None,
     }
     if kw.get("mistake_key"):
         item["mistake_key"] = kw["mistake_key"]
@@ -288,6 +289,33 @@ def mark_used(store: Store, sentence: str, skip_ids=()) -> list[dict]:
         if used:
             save(store, data)
     return used
+
+
+def is_due(item: dict, now: datetime) -> bool:
+    """복습할 때가 됐는지 (rules.VOCAB_REVIEW_DAYS)."""
+    days = rules.VOCAB_REVIEW_DAYS.get(status_of(item), 1)
+    since = item.get("last_reviewed") or item.get("created_at") or ""
+    try:
+        last = datetime.fromisoformat(since)
+    except ValueError:
+        return True
+    return now - last >= timedelta(days=days)
+
+
+def record_quiz(store: Store, item_id: str, correct: bool, now: datetime) -> dict | None:
+    """퀴즈 한 문제 결과. 맞히면 정답 횟수가 오르고, 맞든 틀리든 복습한 날이 바뀐다."""
+    with _lock:
+        data = load(store)
+        it = next((x for x in data["items"] if x["id"] == item_id), None)
+        if it is None:
+            return None
+        before = status_of(it)
+        if correct:
+            it["quiz_correct_count"] = it.get("quiz_correct_count", 0) + 1
+        it["last_reviewed"] = now.isoformat(timespec="seconds")
+        it["status"] = status_of(it)
+        save(store, data)
+        return {"id": it["id"], "text": it["text"], "status": it["status"], "promoted": before != it["status"]}
 
 
 def terms(store: Store) -> list[dict]:
