@@ -288,3 +288,58 @@ def test_mini_dict(make_api):
     no_key = make_api(settings=Settings(api_key=""))
     no_key._dict._fetch = lambda w: None
     assert no_key.mini_dict("zzz")["error"]
+
+
+def test_vocab_list_summary_and_labels(make_api):
+    api = make_api([turn(correction=CORR, mistakes=[MISTAKE])])
+    api.start_chat("daily")
+    api.send("I go there")
+    api.vocab_add("lowkey", "은근히", stage="slang",
+                  extra={"usage_scope": {"friend": "ok", "work": "avoid", "formal": "avoid"}, "bad": 1})
+    r = api.vocab_list()
+    assert r["summary"]["total"] == 2 and r["summary"]["stage_ko"] == "구어체"
+    went = next(x for x in r["items"] if x["text"] == "went")
+    assert went["mode_label"] == "일상 대화" and went["status_ko"] == "새 표현" and went["conversation_id"]
+    low = next(x for x in r["items"] if x["text"] == "lowkey")
+    assert low["usage_scope"]["work"] == "avoid" and "bad" not in low
+    assert r["labels"]["error_types"]["tense"] == "시제"
+    json.dumps(r, ensure_ascii=False)
+
+
+def test_quiz_through_api(make_api):
+    api = make_api()
+    assert api.quiz_start()["questions"] == []
+    a = api.vocab_add("figure out", "알아내다")["item"]["id"]
+    api.vocab_add("catch up", "근황을 나누다")
+    api.vocab_add("make plans", "약속을 잡다")
+    qs = api.quiz_start()["questions"]
+    assert len(qs) == 3 and all(q["type"] == "meaning" for q in qs)
+    assert api.quiz_answer(a, True)["status"] == "reviewing"
+    assert api.quiz_answer("x", True)["error"]
+
+
+def test_dict_search_en_ko_and_home(make_api):
+    from tests.test_dictionary import ENTRY
+    api = make_api([turn(), ENTRY, {"options": [{"text": "make plans", "situation": "일상", "desc_ko": "약속",
+                                                 "example_en": "Let's make plans.", "natural": True}],
+                                    "practice_ko": "약속을 잡아 보세요"}])
+    api._dict._fetch = lambda w: None
+    api.start_chat("daily")
+    api.send("I'll follow up on the schedule.")
+    api.vocab_add("make plans")
+    en = api.dict_search("follow up on", "en")
+    assert en["found"] and en["mine"][0]["text"] == "I'll follow up on the schedule." and not en["in_vocab"]
+    ko = api.dict_search("약속을 잡다", "ko")
+    assert ko["options"][0]["in_vocab"] is True
+    home = api.dict_home()
+    assert [x["q"] for x in home["recent"]] == ["약속을 잡다", "follow up on"]
+    assert home["today"]["text"]
+    assert api.dict_search("", "en")["error"]
+
+
+def test_start_chat_with_practice(make_api):
+    api = make_api([OPENING])
+    api.start_chat("daily", ["make plans"])
+    assert api.chat_state()["chat"]["topic"] == "표현 연습 · make plans"
+    api.opening()
+    assert "make plans" in api.fake.calls[0][0]

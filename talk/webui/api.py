@@ -4,12 +4,13 @@
 """
 
 import json
+import random
 import threading
 import traceback
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
-from talk import rules, vocab
+from talk import expressions, quiz, rules, vocab
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
 from talk.dictionary import Dictionary
@@ -18,6 +19,7 @@ from talk.memory import load_memory
 from talk.planner import get_plan
 from talk.profile import (GOAL_CHOICES, LEVELS, Profile, apply_preset, delete_preset, load_profile, rename_preset,
                           save_preset, save_profile)
+from talk.prompts import ERROR_TYPES
 from talk.reports import (current_level, daily_dates, finalize_session, format_score, goal_progress, load_daily,
                           week_label, weekly_ids)
 from talk.services import LLMCache, Services
@@ -39,6 +41,8 @@ VOICES = {
     "영국 영어 · 여성 (Sonia)": "en-GB-SoniaNeural",
     "영국 영어 · 남성 (Ryan)": "en-GB-RyanNeural",
 }
+ACCENT_VOICES = {"us": "en-US-AvaMultilingualNeural", "gb": "en-GB-SoniaNeural"}
+ACCENT_PREFIX = {"us": "en-US", "gb": "en-GB"}
 GOAL_OPTIONS = [10, 20, 30, 60]
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 KEY_HELP_URL = "https://aistudio.google.com/apikey"
@@ -218,7 +222,8 @@ class Api:
         return {"mode": conv.mode, "mode_label": MODE_LABELS[conv.mode], "topic": conv.session.topic,
                 "messages": _messages(conv.session)}
 
-    def start_chat(self, mode: str) -> dict:
+    def start_chat(self, mode: str, practice: list | None = None) -> dict:
+        """practice: 단어장·사전에서 고른 연습 표현 (대화에 자연스럽게 녹인다)."""
         if not self._services.settings.api_key:
             return {"need_key": True, "error": NO_KEY}
         if mode not in MODE_LABELS:
@@ -228,8 +233,10 @@ class Api:
                 store = self._services.store
                 plan = get_plan(store, self._today())
                 profile = load_profile(store)
+                practice = [str(p) for p in practice if isinstance(p, str)] if isinstance(practice, list) else None
                 self._conv = Conversation(self._llm.get(), store, plan, mode, load_memory(store),
-                                          level=current_level(store), profile=asdict(profile) if profile else None)
+                                          level=current_level(store), profile=asdict(profile) if profile else None,
+                                          practice=practice)
         return {"chat": self._chat_info()}
 
     def chat_state(self) -> dict:
@@ -322,7 +329,9 @@ class Api:
         return {"terms": vocab.terms(self._services.store), "toast_seconds": rules.AUTOSAVE_TOAST_SECONDS}
 
     def vocab_add(self, text: str, meaning_ko: str = "", source: str = "manual", context: dict | None = None,
-                  part_of_speech: str = "", stage: str | None = None) -> dict:
+                  part_of_speech: str = "", stage: str | None = None, extra: dict | None = None) -> dict:
+        """extra: 슬랭의 usage_scope·freshness·region (사전·오늘의 표현에서 저장할 때)."""
+        extra = {k: v for k, v in (extra or {}).items() if k in ("usage_scope", "freshness", "region")}
         conv = self._conv
         ctx = dict(context or {})
         if conv is not None:
@@ -332,7 +341,7 @@ class Api:
         try:
             item, created = vocab.add(self._services.store, text, self._now(), meaning_ko=meaning_ko,
                                       source=source if source in vocab.SOURCES else "manual", context=ctx,
-                                      part_of_speech=part_of_speech, stage=stage)
+                                      part_of_speech=part_of_speech, stage=stage, **extra)
         except ValueError as exc:
             return {"error": str(exc)}
         return {"item": {"id": item["id"], "text": item["text"]}, "created": created}
@@ -342,6 +351,98 @@ class Api:
 
     def vocab_remove(self, item_id: str) -> dict:
         return {"removed": vocab.remove(self._services.store, str(item_id))}
+
+    def _vocab_view(self, it: dict, now: datetime) -> dict:
+        ctx = it.get("context") or {}
+        status = vocab.status_of(it)
+        try:
+            day = short_date(it.get("created_at", "")[:10])
+        except ValueError:
+            day = ""
+        return {**it, "status": status, "status_ko": vocab.STATUS_KO[status], "due": vocab.is_due(it, now),
+                "frequent": it.get("mistake_count", 0) >= rules.VOCAB_FREQUENT_MISTAKE,
+                "date_label": day, "mode": ctx.get("mode", ""),
+                "mode_label": MODE_LABELS.get(ctx.get("mode", ""), ""), "conversation_id": ctx.get("conversation_id", "")}
+
+    def vocab_list(self) -> dict:
+        """단어장 화면(6-1): 항목 전부(최근순)와 필터 이름표. 거르기는 화면에서 한다."""
+        now = self._now()
+        items = [self._vocab_view(it, now) for it in vocab.load(self._services.store)["items"]]
+        items.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+        stage = rules.DEFAULT_STAGE
+        return {
+            "items": items,
+            "summary": {"total": len(items), "learning": sum(x["status"] != "mastered" for x in items),
+                        "mastered": sum(x["status"] == "mastered" for x in items),
+                        "stage": stage, "stage_num": expressions.STAGE_NUM[stage],
+                        "stage_ko": expressions.STAGE_KO[stage]},
+            "labels": {"stages": expressions.STAGE_KO, "statuses": vocab.STATUS_KO, "error_types": ERROR_TYPES,
+                       "kinds": {"word": "단어", "phrase": "구문·숙어", "grammar": "문법 교정"},
+                       "sources": {"manual": "직접 추가", "correction": "교정", "better_phrase": "더 자연스럽게",
+                                   "promotion": "승급전"},
+                       "modes": MODE_LABELS, "scope": expressions.SCOPE_KO, "stage_goal": expressions.STAGE_GOAL},
+            "today": self._today().isoformat(),
+        }
+
+    def quiz_start(self) -> dict:
+        items = vocab.load(self._services.store)["items"]
+        if len(items) < rules.QUIZ_MIN_ITEMS:
+            return {"questions": [], "reason": "단어장에 표현이 2개 이상 있어야 퀴즈를 낼 수 있어요."}
+        qs = quiz.build(items, self._now(), random.Random())
+        return {"questions": qs, "reason": "" if qs else "퀴즈로 낼 수 있는 표현이 아직 없어요."}
+
+    def quiz_answer(self, item_id: str, correct: bool) -> dict:
+        r = vocab.record_quiz(self._services.store, str(item_id), bool(correct), self._now())
+        return r or {"error": "이 표현을 찾지 못했어요."}
+
+    # ----- 사전 (6-2) -----
+    def dict_home(self) -> dict:
+        today = expressions.today_expression(self._today(), rules.DEFAULT_STAGE)
+        return {"recent": self._dict.recent(), "today": today, "labels": {
+            "stages": expressions.STAGE_KO, "scope": expressions.SCOPE_KO, "stage_goal": expressions.STAGE_GOAL}}
+
+    def _my_sentences(self, text: str, limit: int = 2) -> list[dict]:
+        out = []
+        for sess in reversed(self._services.store.list_sessions()):
+            for m in sess.messages:
+                if m.role == "user" and vocab.uses(m.text, text):
+                    out.append({"text": m.text, "date_label": short_date(sess.date),
+                                "mode_label": MODE_LABELS.get(sess.mode, ""), "session_id": sess.id})
+                    if len(out) >= limit:
+                        return out
+        return out
+
+    def dict_search(self, query: str, direction: str = "en") -> dict:
+        """영한(en): 한 표현의 뜻·예문·사용 범위·내 대화 속 문장. 한영(ko): 상황별 영어 표현 2~3개."""
+        query = " ".join((query or "").split())
+        if not query or len(query) > 80:
+            return {"error": "찾을 말을 입력해 주세요."}
+        llm = self._llm.get() if self._services.settings.api_key else None
+        names = {vocab.norm(t["text"]) for t in vocab.terms(self._services.store)}
+        try:
+            if direction == "ko":
+                r = self._dict.ko_to_en(llm, query)
+                for o in r.get("options", []):
+                    o["in_vocab"] = vocab.norm(o["text"]) in names
+            else:
+                r = self._dict.entry(llm, query)
+                r["in_vocab"] = vocab.norm(r["headword"]) in names or vocab.norm(query) in names
+                r["mine"] = self._my_sentences(r["headword"])
+                known = expressions.find(r["headword"])
+                if known:
+                    r.setdefault("freshness", known["freshness"])
+                    r.setdefault("region", known["region"])
+                if not r.get("found") and not r.get("ai_error"):
+                    r["error"] = "사전에서 찾지 못했어요. 철자를 확인해 주세요."
+                elif not r.get("found"):
+                    r["error"] = r["ai_error"]
+        except Exception:
+            traceback.print_exc()
+            return {"error": OTHER_FAIL}
+        if not r.get("error"):
+            self._dict.add_recent(query, "ko" if direction == "ko" else "en")
+        r["direction"] = "ko" if direction == "ko" else "en"
+        return r
 
     def mini_dict(self, text: str, sentence: str = "") -> dict:
         """단어(또는 드래그한 구) 뜻. 키가 없거나 연결이 안 되면 찾을 수 있는 것만."""
@@ -366,14 +467,18 @@ class Api:
         if self._services.speech_enabled and self._services.settings.auto_read:
             threading.Thread(target=self.speak, args=(text,), daemon=True).start()
 
-    def speak(self, text: str) -> dict:
+    def speak(self, text: str, accent: str | None = None) -> dict:
+        """accent: 사전의 '미국'·'영국' 발음 버튼 ("us" | "gb"). 없으면 설정한 목소리."""
         if not self._services.speech_enabled:
             return {"error": SPEAK_FAIL}
         from talk.speech import speak
 
         s = self._services.settings
+        voice = s.voice
+        if accent in ACCENT_VOICES and not voice.startswith(ACCENT_PREFIX[accent]):
+            voice = ACCENT_VOICES[accent]
         try:
-            speak(text, s.voice, s.speed)
+            speak(text, voice, s.speed)
         except Exception:
             return {"error": SPEAK_FAIL}
         return {"ok": True}
@@ -389,7 +494,7 @@ class Api:
             return {"error": MIC_FAIL}
         return {"ok": True}
 
-    def mic_stop(self) -> dict:
+    def mic_stop(self, language: str = "en") -> dict:
         if not self._recording:
             return {"text": ""}
         self._recording = False
@@ -397,7 +502,7 @@ class Api:
         if audio.size == 0:
             return {"text": ""}
         try:
-            text = self._transcriber.transcribe(audio)
+            text = self._transcriber.transcribe(audio, "ko" if language == "ko" else "en")
         except Exception:
             return {"error": STT_FAIL}
         return {"text": text} if text else {"error": STT_EMPTY}

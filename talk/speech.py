@@ -137,8 +137,9 @@ class Transcriber:
             if self._model is None:
                 self._model = self.model_factory(self.model_name)
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, language: str = "en") -> str:
+        """language: 대화는 "en", 한영 사전 음성 검색은 "ko"."""
         self.load()
-        segments, _ = self._model.transcribe(audio, language="en", beam_size=1, condition_on_previous_text=False,
+        segments, _ = self._model.transcribe(audio, language=language, beam_size=1, condition_on_previous_text=False,
                                                vad_filter=True)
         return " ".join(s.text.strip() for s in segments).strip()
