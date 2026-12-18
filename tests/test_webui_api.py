@@ -159,3 +159,71 @@ def test_empty_reports(make_api):
     api = make_api()
     assert api.daily("") is None and api.weekly("") is None
     assert api.daily_list() == [] and api.weekly_list() == []
+
+
+# ----- Phase 2: 첫 실행, 프로필, 연결 테스트 -----
+
+def test_onboarding_until_profile_saved(make_api):
+    api = make_api()
+    assert api.boot()["needs_onboarding"] is True
+    out = api.save_profile({"name": "도연", "level": "beginner", "goals": ["여행", "내 목표"], "interests": "요리",
+                            "daily_goal_min": 30})
+    assert out["exists"] and out["values"]["goals"] == ["여행", "내 목표"]
+    assert api.boot()["needs_onboarding"] is False
+    assert api._services.settings.daily_goal_min == 30   # 하루 목표는 settings에 (눈치백단이 읽음)
+    assert api.home()["greeting"] == "도연님, 좋은 아침이에요"
+
+
+def test_profile_goes_to_conversation(make_api):
+    api = make_api([OPENING])
+    api.save_profile({"name": "도연", "level": "advanced"})
+    api.start_chat("daily")
+    api.opening()
+    assert "도연" in api.fake.calls[0][0] and "advanced" in api.fake.calls[0][0]
+
+
+def test_bad_goal_minutes_ignored(make_api):
+    api = make_api()
+    api.save_profile({"name": "a", "daily_goal_min": 0})
+    api.save_profile({"name": "a", "daily_goal_min": True})
+    assert api._services.settings.daily_goal_min == 20
+
+
+def test_presets_through_api(make_api):
+    api = make_api()
+    api.save_profile({"name": "도연", "level": "intermediate", "daily_goal_min": 20})
+    out = api.save_preset({"level": "advanced", "goals": ["업무·면접"], "daily_goal_min": 60}, "면접 준비")
+    [preset] = out["values"]["presets"]
+    assert preset["name"] == "면접 준비" and preset["daily_goal_min"] == 60
+    api.save_profile({"level": "beginner", "daily_goal_min": 10})
+    out = api.apply_preset(preset["id"])
+    assert out["values"]["level"] == "advanced" and api._services.settings.daily_goal_min == 60
+    assert api.settings()["profile_summary"] == "도연 · 면접 준비"
+    api.rename_preset(preset["id"], "최종 면접")
+    assert api.profile()["values"]["presets"][0]["name"] == "최종 면접"
+    assert api.delete_preset(preset["id"])["values"]["presets"] == []
+    assert api.apply_preset("nope")["values"]["presets"] == []
+
+
+def test_connection_test_ok_warning_and_error(make_api):
+    api = make_api()
+    api._model_lister = lambda key: ["gemini-3.5-flash", "gemini-3.5-flash-lite"]
+    ok = api.test_connection(" k ", "gemini-3.5-flash-lite")
+    assert ok["ok"] and "warning" not in ok and "연결됨" in ok["message"]
+    warn = api.test_connection("k", "gemini-old")
+    assert warn["ok"] and warn["warning"]
+    assert "gemini-3.5-flash" in [m["value"] for m in api.settings()["models"]]
+
+    def bad(key):
+        raise LLMError("API 키가 맞지 않아요.")
+    api._model_lister = bad
+    assert api.test_connection("x", "m") == {"ok": False, "message": "API 키가 맞지 않아요."}
+    assert api._services.settings.api_key == "k"   # 테스트만 하고 저장하지 않는다
+
+
+def test_speed_slider_and_old_values(make_api):
+    api = make_api(settings=Settings(api_key="k", speed="slow"))
+    assert api.settings()["values"]["speed"] == 0.75
+    assert api.save_settings({"speed": 0.9})["values"]["speed"] == 0.9
+    assert api.save_settings({"speed": 7})["values"]["speed"] == 1.5
+    assert api.save_settings({"speed": "zoom"})["values"]["speed"] == 1.5

@@ -11,12 +11,15 @@ from datetime import date, datetime, timedelta
 
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
-from talk.llm import LLMError
+from talk.llm import LLMError, list_models
 from talk.memory import load_memory
 from talk.planner import get_plan
+from talk.profile import (GOAL_CHOICES, LEVELS, Profile, apply_preset, delete_preset, load_profile, rename_preset,
+                          save_preset, save_profile)
 from talk.reports import (current_level, daily_dates, finalize_session, format_score, goal_progress, load_daily,
                           week_label, weekly_ids)
 from talk.services import LLMCache, Services
+from talk.speech import MAX_SPEED, MIN_SPEED, speed_value
 from talk.startup import run_startup
 
 MODE_LABELS = {"daily": "☕ 일상 대화", "business": "💼 비즈니스", "verb": "🔤 동사 집중", "pattern": "🧩 표현·문형"}
@@ -24,14 +27,16 @@ WEEKDAYS = "월화수목금토일"
 LONG_ABSENCE_DAYS = 3
 
 VOICES = {
-    "Ava (미국, 여)": "en-US-AvaMultilingualNeural",
-    "Andrew (미국, 남)": "en-US-AndrewMultilingualNeural",
-    "Emma (미국, 여)": "en-US-EmmaMultilingualNeural",
-    "Brian (미국, 남)": "en-US-BrianMultilingualNeural",
-    "Sonia (영국, 여)": "en-GB-SoniaNeural",
-    "Ryan (영국, 남)": "en-GB-RyanNeural",
+    "미국 영어 · 여성 (Ava)": "en-US-AvaMultilingualNeural",
+    "미국 영어 · 남성 (Andrew)": "en-US-AndrewMultilingualNeural",
+    "미국 영어 · 여성 (Emma)": "en-US-EmmaMultilingualNeural",
+    "미국 영어 · 남성 (Brian)": "en-US-BrianMultilingualNeural",
+    "영국 영어 · 여성 (Sonia)": "en-GB-SoniaNeural",
+    "영국 영어 · 남성 (Ryan)": "en-GB-RyanNeural",
 }
-SPEEDS = {"천천히": "slow", "보통": "normal", "원어민 속도": "native"}
+GOAL_OPTIONS = [10, 20, 30, 60]
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+KEY_HELP_URL = "https://aistudio.google.com/apikey"
 SCORED = [("sincerity", "성실도"), ("willpower", "의지력"), ("speaking", "회화력"), ("understanding", "교정 이해력"),
           ("leadership", "대화 주도력")]
 NO_TARGETS = "이번 주는 연습 대상이 없었어요"
@@ -67,8 +72,10 @@ def _error(exc: Exception) -> str:
 
 
 class Api:
-    def __init__(self, services: Services, today=date.today, now=datetime.now):
+    def __init__(self, services: Services, today=date.today, now=datetime.now, model_lister=list_models):
         self._services = services
+        self._model_lister = model_lister
+        self._models: list[str] = []   # 연결 테스트로 받은 모델 목록
         self._today = today
         self._now = now
         self._llm = LLMCache(services)
@@ -127,7 +134,8 @@ class Api:
     def boot(self) -> dict:
         s = self._services.settings
         return {"app_name": APP_NAME, "theme": s.theme, "speech": self._services.speech_enabled,
-                "has_mic": self._has_mic, "chat_active": self._conv is not None}
+                "has_mic": self._has_mic, "chat_active": self._conv is not None,
+                "needs_onboarding": load_profile(self._services.store) is None}
 
     # ----- 홈 -----
     def home(self) -> dict:
@@ -143,8 +151,10 @@ class Api:
             d = monday + timedelta(days=i)
             week.append({"name": WEEKDAYS[i], "done": d.isoformat() in active, "today": d == today})
         done, goal = goal_progress(store, today.isoformat(), self._services.settings)
+        profile = load_profile(store)
+        hello = "다시 와서 반가워요" if absent else greeting_text(self._now())
         return {
-            "greeting": "다시 와서 반가워요" if absent else greeting_text(self._now()),
+            "greeting": f"{profile.name}님, {hello}" if profile and profile.name else hello,
             "recommended": plan.recommended,
             "selected": picked or plan.recommended,
             "modes": [{"id": m, "label": MODE_LABELS[m], "topic": plan.topics[m]} for m in MODE_LABELS],
@@ -178,8 +188,9 @@ class Api:
             if self._conv is None:
                 store = self._services.store
                 plan = get_plan(store, self._today())
+                profile = load_profile(store)
                 self._conv = Conversation(self._llm.get(), store, plan, mode, load_memory(store),
-                                          level=current_level(store))
+                                          level=current_level(store), profile=asdict(profile) if profile else None)
         return {"chat": self._chat_info()}
 
     def chat_state(self) -> dict:
@@ -354,13 +365,35 @@ class Api:
     def settings(self) -> dict:
         s = self._services.settings
         mics = self._mics()
+        profile = load_profile(self._services.store)
+        active = next((x["name"] for x in profile.presets if x["id"] == profile.active_preset), None) if profile else None
+        models = list(dict.fromkeys([DEFAULT_MODEL, s.model, *self._models]))
         return {
-            "values": asdict(s),
+            "values": dict(asdict(s), speed=speed_value(s.speed)),
             "voices": [{"label": k, "value": v} for k, v in VOICES.items()],
-            "speeds": [{"label": k, "value": v} for k, v in SPEEDS.items()],
+            "speed_range": {"min": MIN_SPEED, "max": MAX_SPEED, "step": 0.05},
             "mics": [{"label": k, "value": v} for k, v in mics.items()],
+            "models": [{"value": m, "label": m + (" (기본)" if m == DEFAULT_MODEL else "")} for m in models],
+            "goal_options": GOAL_OPTIONS,
+            "key_help_url": KEY_HELP_URL,
+            "profile_summary": ((profile.name or "이름 없음") + (f" · {active}" if active else "")) if profile else None,
             "speech": self._services.speech_enabled,
         }
+
+    def test_connection(self, api_key: str, model: str) -> dict:
+        """입력한 키로 모델 목록을 받아 본다(토큰을 쓰지 않음). 키는 저장하지 않는다."""
+        api_key, model = (api_key or "").strip(), (model or "").strip()
+        try:
+            models = self._model_lister(api_key)
+        except LLMError as exc:
+            return {"ok": False, "message": exc.message_ko}
+        except Exception:
+            return {"ok": False, "message": OTHER_FAIL}
+        self._models = models
+        if model and models and model not in models:
+            return {"ok": True, "warning": True, "models": models,
+                    "message": f"연결됐어요. 다만 '{model}' 모델은 이 키로 쓸 수 없어요. 목록에서 골라 주세요."}
+        return {"ok": True, "models": models, "message": "연결됨 · 키는 이 기기에만 저장돼요"}
 
     def _mics(self) -> dict[str, int]:
         if not self._services.speech_enabled:
@@ -385,6 +418,10 @@ class Api:
             goal = s.daily_goal_min
         voice = values.get("voice", s.voice)
         speed = values.get("speed", s.speed)
+        if isinstance(speed, (int, float)) and not isinstance(speed, bool):
+            speed = round(speed_value(speed), 2)
+        elif speed not in ("slow", "normal", "native"):
+            speed = s.speed
         mic = values.get("mic_device", s.mic_device)
         new = replace(
             s,
@@ -392,12 +429,66 @@ class Api:
             model=str(values.get("model", "")).strip() or s.model,
             daily_goal_min=goal,
             voice=voice if voice in VOICES.values() else s.voice,
-            speed=speed if speed in SPEEDS.values() else s.speed,
+            speed=speed,
             auto_read=bool(values.get("auto_read", s.auto_read)),
             mic_device=mic if isinstance(mic, int) and mic in self._mics().values() else None,
         )
         self._save(new)
         return {"ok": True, "values": asdict(new)}
+
+    # ----- 프로필 -----
+    def profile(self) -> dict:
+        p = load_profile(self._services.store)
+        return {
+            "exists": p is not None,
+            "values": asdict(p or Profile()),
+            "daily_goal_min": self._services.settings.daily_goal_min,
+            "levels": [{"id": k, "name": n, "sub": sub} for k, (n, sub) in LEVELS.items()],
+            "goal_choices": GOAL_CHOICES,
+            "goal_options": GOAL_OPTIONS,
+        }
+
+    def _profile_from(self, values: dict) -> Profile:
+        old = load_profile(self._services.store) or Profile()
+        p = Profile(name=values.get("name", old.name), level=values.get("level", old.level),
+                    goals=values.get("goals", old.goals), interests=values.get("interests", old.interests),
+                    presets=old.presets, active_preset=old.active_preset)
+        goal = values.get("daily_goal_min")
+        if isinstance(goal, int) and not isinstance(goal, bool) and 1 <= goal <= 600:
+            self._save(replace(self._services.settings, daily_goal_min=goal))
+        return p
+
+    def save_profile(self, values: dict) -> dict:
+        save_profile(self._services.store, self._profile_from(values or {}))
+        return self.profile()
+
+    def save_preset(self, values: dict, name: str) -> dict:
+        p = self._profile_from(values or {})
+        save_preset(p, name, self._services.settings.daily_goal_min)
+        save_profile(self._services.store, p)
+        return self.profile()
+
+    def _edit_presets(self, fn) -> dict:
+        p = load_profile(self._services.store)
+        if p is None:
+            return self.profile()
+        try:
+            goal = fn(p)
+        except KeyError:
+            return self.profile()
+        if isinstance(goal, int):
+            self._save(replace(self._services.settings, daily_goal_min=goal))
+        save_profile(self._services.store, p)
+        return self.profile()
+
+    def apply_preset(self, preset_id: str) -> dict:
+        return self._edit_presets(lambda p: apply_preset(p, preset_id))
+
+    def rename_preset(self, preset_id: str, name: str) -> dict:
+        return self._edit_presets(lambda p: rename_preset(p, preset_id, name))
+
+    def delete_preset(self, preset_id: str) -> dict:
+        return self._edit_presets(lambda p: delete_preset(p, preset_id))
 
     def _save(self, new) -> None:
         self._services.settings = new
