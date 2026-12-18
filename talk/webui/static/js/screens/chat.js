@@ -201,7 +201,8 @@ async function send(text = null, viaVoice = false) {
   }
 }
 
-async function endChat() {
+/** 대화를 끝낸다. next가 있으면 리포트 화면 대신 그걸 한다 (모드 바꾸기). */
+async function endChat(next = null) {
   if (!st.chat || st.sending || st.ending) return;
   st.ending = true;
   stopTimer();
@@ -220,7 +221,17 @@ async function endChat() {
     st.openError = null;
     onActiveChange(false);
   }
+  if (next) {
+    if (r.go === "daily") toast("지난 대화는 일일 리포트에 저장했어요", { ok: true });
+    return next();
+  }
   goTo(r.go);
+}
+
+// 대화 중 모드 바꾸기: 지금 대화를 끝내고(리포트 저장) 새 모드로 시작한다
+function switchMode(mode) {
+  if (!st.chat || mode === st.chat.mode) return;
+  endChat(() => startChat(mode));
 }
 
 function showError(text) {
@@ -317,9 +328,9 @@ function autoGrow() {
 }
 
 // 모드 고르기 창 (시안 3-1). 고르면 바로 대화를 시작한다.
-function modePopover(data, onClose) {
-  const row = (m) => h("button", { class: "mode-row" + (m.id === data.default ? " current" : ""), role: "menuitem",
-    onclick: () => { onClose(); startChat(m.id); } },
+function modePopover(data, onClose, { current = data.default, onPick = startChat, note = null } = {}) {
+  const row = (m) => h("button", { class: "mode-row" + (m.id === current ? " current" : ""), role: "menuitem",
+    "aria-current": m.id === current ? "true" : null, onclick: () => { onClose(); onPick(m.id); } },
   h("span", { class: "mode-row-text" }, h("span", { class: "mode-row-name", text: m.label }),
     h("span", { class: "mode-row-desc", text: m.topic ? `${m.desc} · 오늘: ${m.topic}` : m.desc })),
   m.recommended ? h("span", { class: "badge persona", text: "오늘의 추천" })
@@ -328,6 +339,7 @@ function modePopover(data, onClose) {
     ? data.custom.map(row)
     : h("p", { class: "mode-empty", text: "나만의 대화 상대를 만들어 연습해 보세요" });
   return h("div", { class: "mode-pop", role: "menu", "aria-label": "대화 모드" },
+    note ? h("p", { class: "mode-note", text: note }) : null,
     h("div", { class: "mode-sec", text: "기본 모드" }),
     data.modes.map(row),
     h("div", { class: "mode-divider" }),
@@ -347,10 +359,8 @@ function composer(modeLabel, { picker = false, onToggle = null } = {}) {
       send();
     }
   });
-  const modeBtn = picker
-    ? h("button", { class: "mode-btn", "aria-haspopup": "menu", "aria-expanded": "true", onclick: onToggle },
-      `${modeLabel} ▲`)
-    : h("span", { class: "mode-btn static", title: "대화를 끝내면 다른 모드를 고를 수 있어요", text: modeLabel });
+  const modeBtn = h("button", { class: "mode-btn", "aria-haspopup": "menu", "aria-expanded": String(picker),
+    onclick: onToggle }, `${modeLabel} ▲`);
   const sendBtn = h("button", { class: "btn primary send-btn", text: "보내기", onclick: () => send() });
   let mic = null;
   if (st.speech && st.hasMic) {
@@ -408,13 +418,33 @@ export function render(root) {
     return () => { done(); document.body.classList.remove("in-chat"); };
   }
 
-  const endBtn = h("button", { class: "link-btn", text: "대화 끝내고 리포트 보기", onclick: endChat });
+  const endBtn = h("button", { class: "link-btn", text: "대화 끝내고 리포트 보기", onclick: () => endChat() });
   const list = h("div", { class: "msg-list" });
   const pending = h("div", { class: "msg-list" });
   const scroll = h("div", { class: "chat-scroll" }, list, pending);
   const time = h("span", { class: "chat-time" });
   const alert = h("div", { class: "chat-alert", role: "alert" });
-  const comp = composer(st.chat.mode_label);
+  // 모드 버튼: 고르기 창을 입력창 위에 띄운다
+  const popHost = h("div", { class: "mode-pop-float", hidden: true });
+  let popOpen = false;
+  const comp = composer(st.chat.mode_label, { onToggle: () => setPop(!popOpen) });
+  function setPop(v) {
+    if (v && (st.sending || st.ending)) return;
+    popOpen = v;
+    popHost.hidden = !v;
+    comp.modeBtn.setAttribute("aria-expanded", String(v));
+    if (!v) return;
+    fill(popHost, h("div", { class: "mode-pop" }, h("div", { class: "md-loading" }, h("span", { class: "spinner" }))));
+    call("modes").then((data) => {
+      if (!popOpen) return;
+      fill(popHost, modePopover(data, () => setPop(false), { current: st.chat && st.chat.mode, onPick: switchMode,
+        note: "다른 모드를 고르면 지금 대화를 끝내고(리포트에 저장) 새 모드로 시작해요" }));
+    });
+  }
+  const onPopKey = (e) => { if (e.key === "Escape" && popOpen) setPop(false); };
+  const onPopDown = (e) => { if (popOpen && !popHost.contains(e.target) && !comp.modeBtn.contains(e.target)) setPop(false); };
+  document.addEventListener("keydown", onPopKey);
+  document.addEventListener("pointerdown", onPopDown);
 
   root.append(h("div", { class: "screen fill" },
     h("div", { class: "chat-head" },
@@ -423,7 +453,7 @@ export function render(root) {
       st.chat.topic ? h("span", { class: "chat-topic", text: st.chat.topic }) : null,
       h("span", { class: "chat-hint", text: HINT }),
       h("span", { class: "spacer" }), time, endBtn),
-    alert, scroll, comp.el));
+    alert, scroll, h("div", { class: "composer-wrap" }, popHost, comp.el)));
 
   const mine = { input: comp.input, sendBtn: comp.sendBtn, endBtn, mic: comp.mic, list, pending, scroll, time, alert,
     alertJob: null };
@@ -436,6 +466,8 @@ export function render(root) {
   drawControls();
   comp.input.focus();
   return () => {
+    document.removeEventListener("keydown", onPopKey);
+    document.removeEventListener("pointerdown", onPopDown);
     detach();
     clearTimeout(mine.alertJob);
     if (ui === mine) ui = null;
