@@ -12,6 +12,26 @@ import numpy as np
 SAMPLE_RATE = 16000
 MIN_SECONDS = 0.3
 SPEED_RATE = {"slow": "-25%", "normal": "+0%", "native": "+15%"}
+# 예전 설정(천천히/보통/원어민 속도)을 배속으로 바꿔 읽을 때 쓴다
+SPEED_VALUE = {"slow": 0.75, "normal": 1.0, "native": 1.15}
+MIN_SPEED, MAX_SPEED = 0.5, 1.5
+
+
+def speed_value(speed) -> float:
+    """설정의 읽기 속도를 배속(1.0 = 보통)으로. 문자열(예전 설정)과 숫자 둘 다 받는다."""
+    if isinstance(speed, str):
+        return SPEED_VALUE.get(speed, 1.0)
+    try:
+        return max(MIN_SPEED, min(MAX_SPEED, float(speed)))
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def rate_for(speed) -> str:
+    """edge-tts rate 문자열. 예: 0.9 → '-10%'"""
+    if isinstance(speed, str) and speed in SPEED_RATE:
+        return SPEED_RATE[speed]
+    return f"{round((speed_value(speed) - 1) * 100):+d}%"
 
 _play_lock = threading.Lock()
 
@@ -45,9 +65,9 @@ def _play_mp3(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def speak(text: str, voice: str, speed: str) -> None:
+def speak(text: str, voice: str, speed) -> None:
     """영어 문장을 읽는다. 끝날 때까지 기다리므로 작업 스레드에서 부른다. 동시에 하나만 재생한다."""
-    path = _synth(text, voice, SPEED_RATE.get(speed, "+0%"))
+    path = _synth(text, voice, rate_for(speed))
     with _play_lock:
         _play_mp3(path)
 

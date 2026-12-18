@@ -20,7 +20,7 @@ class Settings:
     model: str = "gemini-3.5-flash-lite"
     daily_goal_min: int = 20
     voice: str = "en-US-AvaMultilingualNeural"
-    speed: Literal["slow", "normal", "native"] = "normal"
+    speed: Literal["slow", "normal", "native"] | float = "normal"   # 숫자면 배속 (예: 0.9)
     auto_read: bool = False
     mic_device: int | None = None
     whisper_model: str = "base.en"

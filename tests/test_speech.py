@@ -61,3 +61,11 @@ def test_transcribe_joins_segments():
     assert FakeModel.kw["language"] == "en" and FakeModel.kw["beam_size"] == 1
     assert FakeModel.kw["condition_on_previous_text"] is False
     assert FakeModel.kw["vad_filter"] is True  # 무음에서 "you" 같은 헛인식 방지
+
+
+def test_rate_for_old_names_and_numbers():
+    from talk.speech import rate_for, speed_value
+
+    assert rate_for("slow") == "-25%" and rate_for("normal") == "+0%"
+    assert rate_for(0.9) == "-10%" and rate_for(1.2) == "+20%" and rate_for(9) == "+50%"
+    assert speed_value("native") == 1.15 and speed_value("weird") == 1.0 and speed_value(None) == 1.0
