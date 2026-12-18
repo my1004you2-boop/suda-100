@@ -299,7 +299,7 @@ def test_vocab_list_summary_and_labels(make_api):
     r = api.vocab_list()
     assert r["summary"]["total"] == 2 and r["summary"]["stage_ko"] == "구어체"
     went = next(x for x in r["items"] if x["text"] == "went")
-    assert went["mode_label"] == "일상 대화" and went["status_ko"] == "새 표현" and went["conversation_id"]
+    assert went["mode_label"] == "일상 대화" and went["status_ko"] == "새로" and went["conversation_id"]
     low = next(x for x in r["items"] if x["text"] == "lowkey")
     assert low["usage_scope"]["work"] == "avoid" and "bad" not in low
     assert r["labels"]["error_types"]["tense"] == "시제"

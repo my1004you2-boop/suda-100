@@ -17,7 +17,7 @@ VERSION = 1
 KINDS = ("word", "phrase", "grammar")
 SOURCES = ("manual", "correction", "better_phrase", "promotion")
 STATUSES = ("new", "reviewing", "used", "mastered")
-STATUS_KO = {"new": "새 표현", "reviewing": "복습 중", "used": "사용함", "mastered": "익힘"}
+STATUS_KO = {"new": "새로", "reviewing": "복습 중", "used": "실전 사용", "mastered": "외움"}
 
 # 실수 영역 → 저장 출처. 문법·철자는 '교정', 단어·표현은 '더 나은 표현'
 _SOURCE_OF_AREA = {"grammar": "correction", "spelling": "correction",

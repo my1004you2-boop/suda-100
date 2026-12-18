@@ -1,10 +1,10 @@
 """조정할 수 있는 학습 규칙 값. 숫자를 바꾸고 싶으면 이 파일만 고치면 된다."""
 
 # ── 단어장: 학습 단계 ─────────────────────────────────────────────
-# new(새 표현) → reviewing(복습 중) → used(대화에서 사용) → mastered(익힘)
+# new(새로) → reviewing(복습 중) → used(실전 사용) → mastered(외움)
 VOCAB_REVIEWING_QUIZ = 1       # 퀴즈를 이만큼 맞히면 '복습 중'
-VOCAB_USED_IN_CHAT = 1         # 대화에서 이만큼 쓰면 '사용함'
-VOCAB_MASTERED_QUIZ = 3        # '익힘' = 퀴즈 3번 정답 +
+VOCAB_USED_IN_CHAT = 1         # 대화에서 이만큼 쓰면 '실전 사용'
+VOCAB_MASTERED_QUIZ = 3        # '외움' = 퀴즈 3번 정답 +
 VOCAB_MASTERED_USED = 1        #          대화에서 1번 사용
 
 # 복습할 때가 된 날짜: 마지막 복습(없으면 저장한 날)부터 단계별로 며칠 지났는지

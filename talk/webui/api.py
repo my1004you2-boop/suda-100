@@ -361,7 +361,7 @@ class Api:
             day = ""
         return {**it, "status": status, "status_ko": vocab.STATUS_KO[status], "due": vocab.is_due(it, now),
                 "frequent": it.get("mistake_count", 0) >= rules.VOCAB_FREQUENT_MISTAKE,
-                "date_label": day, "mode": ctx.get("mode", ""),
+                "date_label": day, "mode": ctx.get("mode", ""), "forms": vocab.variants(it["text"]),
                 "mode_label": MODE_LABELS.get(ctx.get("mode", ""), ""), "conversation_id": ctx.get("conversation_id", "")}
 
     def vocab_list(self) -> dict:
