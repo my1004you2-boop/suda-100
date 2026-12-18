@@ -13,6 +13,8 @@ import * as profile from "./screens/profile.js";
 import * as vocab from "./screens/vocab.js";
 import * as quiz from "./screens/quiz.js";
 import * as dict from "./screens/dict.js";
+import * as rank from "./screens/rank.js";
+import { soon } from "./screens/soon.js";
 
 const NAV = [
   ["home", "홈"], ["chat", "대화"], ["daily", "일일 리포트"], ["weekly", "주간 리포트"],
@@ -20,7 +22,8 @@ const NAV = [
 ];
 
 const SCREENS = {
-  home, chat, daily, weekly, history, settings, welcome, profile, vocab, quiz, dict,
+  home, chat, daily, weekly, history, settings, welcome, profile, vocab, quiz, dict, rank,
+  promo: soon("승급전", "승급전 대화(시안 5-1~5-4)는 다음 단계에서 열려요. 지금은 퀘스트로 기회를 모아 두세요."),
 };
 
 // 프로필이 없으면(첫 실행) 홈·대화 대신 환영 화면을 보여 준다
@@ -28,7 +31,7 @@ const NEEDS_PROFILE = ["home", "chat"];
 // 사이드바 없이 가운데에 보여 주는 화면
 const isBare = (name, p) => name === "welcome" || (name === "profile" && Boolean(p.onboarding));
 // 사이드바에서 어떤 메뉴를 켤지 (메뉴에 없는 화면)
-const NAV_OF = { profile: "settings", welcome: "home", quiz: "vocab" };
+const NAV_OF = { profile: "settings", welcome: "home", quiz: "vocab", rank: "home", promo: "home" };
 
 const main = document.getElementById("main");
 const shell = document.querySelector(".shell");
@@ -89,6 +92,11 @@ async function start() {
     if (e.type === "startup_done" && ["home", "daily"].includes(current())) route();
     if (e.type === "startup_done" && e.weekly && current() !== "home") {
       toast("지난주 평가서가 도착했어요", { actions: [{ label: "보기", run: () => go("weekly") }] });
+    }
+    if (e.type === "rank" && e.message) {   // 퀘스트 보상·단 하락
+      toast(e.message, { ok: e.kind !== "decay", ms: 7000,
+        actions: current() === "home" ? [] : [{ label: "홈에서 보기", run: () => go("home") }] });
+      if (current() === "home") route();
     }
   });
 }

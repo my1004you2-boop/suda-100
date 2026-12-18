@@ -96,6 +96,7 @@ h1, h2, h3, p { margin: 0; }
 .row { display: flex; align-items: center; gap: 10px; }
 .row.wrap { flex-wrap: wrap; }
 .spacer { flex: 1; }
+.grow { flex: 1; min-width: 0; }
 
 .muted { color: var(--sub); }
 .small { font-size: 13px; }
@@ -331,7 +332,7 @@ body.in-chat .toast-area { bottom: 112px; }
     overflow-x: auto;
     overflow-y: hidden;
   }
-  .brand { display: none; }
+  .sidebar .brand { display: none; }
   .nav { flex-direction: row; gap: 2px; }
   .nav a { flex: none; font-size: 13px; padding: 0 10px; }
   .main { height: auto; flex: 1; }

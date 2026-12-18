@@ -44,6 +44,18 @@
   --stage-colloquial: var(--brand);
   --stage-slang: var(--persona);
   --stage-idiom: var(--warning);
+
+  /* 티어 색 (토큰 예외로 허용된 색). --tier-*: 육각형·이름, --tier-*-tint: 카드 배경 */
+  --tier-iron: #6B6C75;        --tier-iron-tint: #EEF0F3;
+  --tier-bronze: #8A4A1C;      --tier-bronze-tint: #F4E6DC;
+  --tier-silver: #56606F;      --tier-silver-tint: #ECEFF3;
+  --tier-gold: #855B0C;        --tier-gold-tint: #FAEFD7;
+  --tier-platinum: #1D7268;    --tier-platinum-tint: #E0F2EF;
+  --tier-emerald: #357559;     --tier-emerald-tint: #E2EFE7;
+  --tier-diamond: #2D66C2;     --tier-diamond-tint: #E3ECF9;
+  --tier-master: #6B3FC0;      --tier-master-tint: #ECE6F8;
+  --tier-grandmaster: #B9403A; --tier-grandmaster-tint: #F5E2E0;
+  --tier-challenger: #765A00;  --tier-challenger-tint: #FBF3D2;
 }
 
 :root[data-theme="dark"] {
@@ -83,6 +95,18 @@
   --scrim: rgba(8, 10, 18, .7);
 
   --sidebar: var(--bg);
+
+  /* 다크에서 티어 카드 배경은 --surface */
+  --tier-iron: #A9AEBB;        --tier-iron-tint: var(--surface);
+  --tier-bronze: #E3A47E;      --tier-bronze-tint: var(--surface);
+  --tier-silver: #95A0B2;      --tier-silver-tint: var(--surface);
+  --tier-gold: #D19C34;        --tier-gold-tint: var(--surface);
+  --tier-platinum: #45B3A2;    --tier-platinum-tint: var(--surface);
+  --tier-emerald: #6CC39A;     --tier-emerald-tint: var(--surface);
+  --tier-diamond: #74A2EC;     --tier-diamond-tint: var(--surface);
+  --tier-master: #B79CF0;      --tier-master-tint: var(--surface);
+  --tier-grandmaster: #FF827A; --tier-grandmaster-tint: var(--surface);
+  --tier-challenger: #D4AE3A;  --tier-challenger-tint: var(--surface);
 }
 
 /* 모양 토큰 */

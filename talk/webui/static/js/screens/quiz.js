@@ -4,7 +4,9 @@ import { call } from "../bridge.js";
 import { emptyState, fill, h, icon, loading, toast } from "../dom.js";
 import { startChat } from "./chat.js";
 
-export function render(root, { speech, go }) {
+export function render(root, { speech, go, params = {} }) {
+  const size = Number(params.size) || 0;   // 홈의 '1분 퀴즈' = 퀘스트 문제 수
+  const fromHome = Boolean(size);
   const screen = h("div", { class: "screen" }, loading());
   root.append(screen);
   let qs = [];
@@ -19,8 +21,9 @@ export function render(root, { speech, go }) {
 
   function head(sub) {
     return h("div", { class: "screen-head" },
-      h("div", { class: "grow" }, h("h1", { class: "title", text: "퀴즈로 복습하기" }),
+      h("div", { class: "grow" }, h("h1", { class: "title", text: fromHome ? "1분 퀴즈" : "퀴즈로 복습하기" }),
         h("p", { class: "subtitle", text: sub })),
+      fromHome ? h("button", { class: "link-btn", text: "홈으로", onclick: () => go("home") }) : null,
       h("button", { class: "link-btn", text: "단어장으로", onclick: () => go("vocab") }));
   }
 
@@ -29,7 +32,7 @@ export function render(root, { speech, go }) {
     i = 0;
     picked = null;
     results.length = 0;
-    const r = await call("quiz_start");
+    const r = size ? await call("quiz_start", size) : await call("quiz_start");
     qs = r.questions || [];
     if (!qs.length) {
       fill(screen, head("복습할 때가 된 표현부터 문제를 내요"),

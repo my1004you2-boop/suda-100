@@ -378,7 +378,7 @@ function composer(modeLabel, { picker = false, onToggle = null } = {}) {
   return { el: h("div", { class: "composer" }, modeBtn, input, mic, sendBtn), input, sendBtn, mic, modeBtn };
 }
 
-function renderPicker(root) {
+function renderPicker(root, voice = false) {
   const time = h("span", { class: "chat-time" });
   const alert = h("div", { class: "chat-alert", role: "alert" });
   const popHost = h("div", { class: "mode-pop-host" });
@@ -409,7 +409,17 @@ function renderPicker(root) {
     fill(popHost, modePopover(data, () => setOpen(false)));
   });
   drawControls();
-  comp.input.focus();
+  if (voice && comp.mic) {   // 홈의 '음성으로 대화하기': 마이크 버튼으로 안내
+    comp.mic.focus();
+    alert.className = "chat-alert info";
+    alert.textContent = "마이크 버튼을 누른 채로 말하면 대화가 시작돼요";
+  } else {
+    if (voice) {
+      alert.className = "chat-alert info";
+      alert.textContent = "마이크를 찾지 못했어요. 글로 먼저 시작해 보세요";
+    }
+    comp.input.focus();
+  }
   return () => {
     document.removeEventListener("keydown", onKey);
     clearTimeout(mine.alertJob);
@@ -417,10 +427,10 @@ function renderPicker(root) {
   };
 }
 
-export function render(root) {
+export function render(root, ctx = {}) {
   document.body.classList.add("in-chat");
   if (!st.chat) {
-    const done = renderPicker(root);
+    const done = renderPicker(root, Boolean(ctx.params && ctx.params.voice));
     return () => { done(); document.body.classList.remove("in-chat"); };
   }
 
