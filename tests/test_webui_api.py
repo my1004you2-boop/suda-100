@@ -227,3 +227,62 @@ def test_speed_slider_and_old_values(make_api):
     assert api.save_settings({"speed": 0.9})["values"]["speed"] == 0.9
     assert api.save_settings({"speed": 7})["values"]["speed"] == 1.5
     assert api.save_settings({"speed": "zoom"})["values"]["speed"] == 1.5
+
+
+MISTAKE = {"key": "go_past", "original": "go", "native": "went", "area": "grammar", "error_type": "tense",
+           "expr": "went", "meaning_ko": "갔다", "stage": None}
+
+
+def test_user_can_start_without_opening(make_api):
+    api = make_api([turn(correction={**CORR, "alt": "I'm torn between a movie and hiking."})])
+    api.start_chat("daily")
+    out = api.send("i cant choose")
+    assert [m["role"] for m in out["messages"]] == ["user", "ai"]
+    assert out["messages"][0]["correction"]["alt"] == "I'm torn between a movie and hiking."
+    assert api.tick(1)["done"] == 0   # 1초는 0분
+
+
+def test_modes_for_picker(make_api):
+    modes = make_api().modes()
+    assert [(m["label"], m["desc"]) for m in modes["modes"]][0] == ("일상 대화", "자유 주제 스몰톡")
+    assert modes["default"] == "daily" and sum(m["recommended"] for m in modes["modes"]) == 1
+
+
+def test_corrections_autosave_undo_and_usage(make_api):
+    api = make_api([turn(correction=CORR, mistakes=[MISTAKE]), turn()])
+    api.start_chat("daily")
+    out = api.send("I go there yesterday")
+    assert [(x["text"], x["created"]) for x in out["saved"]] == [("went", True)]
+    assert [t["text"] for t in api.vocab_terms()["terms"]] == ["went"]
+    second = api.send("Then I went home")
+    assert second["saved"] == [] and second["used"][0]["status"] == "used"
+    assert api.vocab_undo(out["saved"]) == {"undone": 1}
+    assert api.vocab_terms()["terms"] == []
+
+
+def test_vocab_add_and_remove(make_api):
+    api = make_api()
+    added = api.vocab_add("I'm torn between the two.", source="better_phrase")
+    assert added["created"] and api.vocab_add("i'm torn between the two")["created"] is False
+    assert api.vocab_add("  ")["error"]
+    assert api.vocab_remove(added["item"]["id"]) == {"removed": True}
+
+
+def test_boot_migrates_memory(make_api):
+    api = make_api()
+    api._services.store.save_json("memory.json", {"mistakes": {"k": {"original": "a", "native": "b c",
+                                                                      "area": "expression", "count": 2}}})
+    api.boot()
+    api.boot()
+    assert [t["text"] for t in api.vocab_terms()["terms"]] == ["b c"]
+
+
+def test_mini_dict(make_api):
+    api = make_api([{"lemma": "go", "pos": "verb", "meaning_ko": "가다", "context_ko": "갔다는 뜻", "stage": None}])
+    api._dict._fetch = lambda w: None
+    out = api.mini_dict("went", "I went home")
+    assert out["meaning_ko"] == "가다" and out["in_vocab"] is False and "error" not in out
+    assert api.mini_dict("")["error"]
+    no_key = make_api(settings=Settings(api_key=""))
+    no_key._dict._fetch = lambda w: None
+    assert no_key.mini_dict("zzz")["error"]

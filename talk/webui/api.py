@@ -9,8 +9,10 @@ import traceback
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
+from talk import rules, vocab
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
+from talk.dictionary import Dictionary
 from talk.llm import LLMError, list_models
 from talk.memory import load_memory
 from talk.planner import get_plan
@@ -22,7 +24,10 @@ from talk.services import LLMCache, Services
 from talk.speech import MAX_SPEED, MIN_SPEED, speed_value
 from talk.startup import run_startup
 
-MODE_LABELS = {"daily": "☕ 일상 대화", "business": "💼 비즈니스", "verb": "🔤 동사 집중", "pattern": "🧩 표현·문형"}
+MODE_LABELS = {"daily": "일상 대화", "business": "비즈니스", "verb": "동사 강화", "pattern": "구문 강화"}
+MODE_DESC = {"daily": "자유 주제 스몰톡", "business": "회의·메일·면접 표현", "verb": "동사 활용 집중 연습",
+             "pattern": "자주 쓰는 문장 패턴"}
+DEFAULT_MODE = "daily"   # 모드를 고르지 않고 바로 입력하면 이 모드로 시작한다
 WEEKDAYS = "월화수목금토일"
 LONG_ABSENCE_DAYS = 3
 
@@ -88,6 +93,7 @@ class Api:
         self._has_mic = False
         self._recording = False
         self._lock = threading.Lock()
+        self._dict = Dictionary(services.store)
 
     # ----- 준비 -----
     def _setup_speech(self) -> None:
@@ -133,6 +139,10 @@ class Api:
     # ----- 공통 -----
     def boot(self) -> dict:
         s = self._services.settings
+        try:   # 예전 실수 기록을 단어장으로 (한 번만)
+            vocab.migrate_memory(self._services.store, load_memory(self._services.store), self._now())
+        except Exception:
+            traceback.print_exc()
         return {"app_name": APP_NAME, "theme": s.theme, "speech": self._services.speech_enabled,
                 "has_mic": self._has_mic, "chat_active": self._conv is not None,
                 "needs_onboarding": load_profile(self._services.store) is None}
@@ -157,12 +167,23 @@ class Api:
             "greeting": f"{profile.name}님, {hello}" if profile and profile.name else hello,
             "recommended": plan.recommended,
             "selected": picked or plan.recommended,
-            "modes": [{"id": m, "label": MODE_LABELS[m], "topic": plan.topics[m]} for m in MODE_LABELS],
+            "modes": self._modes(plan),
             "week": week,
             "goal": {"done": done, "goal": goal},
             "banner": self._banner,
             "chat_active": self._conv is not None,
         }
+
+    def _modes(self, plan) -> list[dict]:
+        return [{"id": m, "label": MODE_LABELS[m], "desc": MODE_DESC[m], "topic": plan.topics[m],
+                 "default": m == DEFAULT_MODE, "recommended": m == plan.recommended} for m in MODE_LABELS]
+
+    def modes(self) -> dict:
+        """대화 화면의 모드 고르기 창: 기본 모드 4개 + 오늘 목표 시간."""
+        store, today = self._services.store, self._today()
+        done, goal = goal_progress(store, today.isoformat(), self._services.settings)
+        return {"modes": self._modes(get_plan(store, today)), "default": DEFAULT_MODE,
+                "goal": {"done": done, "goal": goal}, "custom": []}
 
     def pick_mode(self, mode: str) -> None:
         if mode in MODE_LABELS:
@@ -212,9 +233,10 @@ class Api:
         return {"message": msg.to_dict()}
 
     def send(self, text: str, via_voice: bool = False) -> dict:
+        """사용자 한 마디. AI 첫 마디 없이 사용자가 먼저 시작해도 된다."""
         conv = self._conv
         text = (text or "").strip()
-        if conv is None or not text or not conv.session.messages:
+        if conv is None or not text:
             return {"error": OTHER_FAIL, "text": text}
         conv.llm = self._llm.get()
         try:
@@ -225,7 +247,22 @@ class Api:
             return {"gone": True}
         user, ai = conv.session.messages[-2:]
         self._auto_read(ai.text)
-        return {"messages": [user.to_dict(), ai.to_dict()]}
+        saved, used = self._vocab_after_turn(conv, user, conv.session.turns[-1])
+        return {"messages": [user.to_dict(), ai.to_dict()], "saved": saved, "used": used}
+
+    def _vocab_after_turn(self, conv: Conversation, user, turn) -> tuple[list[dict], list[dict]]:
+        """교정은 단어장에 자동 저장하고, 단어장 표현을 썼으면 '사용' 횟수를 올린다. 실패해도 대화는 계속한다."""
+        store, s = self._services.store, conv.session
+        try:
+            saved = vocab.save_corrections(
+                store, turn.mistakes, self._now(), sentence=user.text,
+                corrected=user.correction.native if user.correction else "",
+                conversation_id=s.id, mode=s.mode, topic=s.topic)
+            used = vocab.mark_used(store, user.text, skip_ids={x["id"] for x in saved})
+        except Exception:
+            traceback.print_exc()
+            return [], []
+        return saved, used
 
     def tick(self, seconds: int = 1, visible: bool = True) -> dict:
         """1초마다 부른다. 창이 보일 때만, 첫 마디가 온 뒤부터 대화 시간을 센다."""
@@ -259,6 +296,51 @@ class Api:
             traceback.print_exc()  # 다음에 앱을 켤 때 다시 정리한다
             return {"go": "home"}
         return {"go": "daily"}
+
+    # ----- 단어장 · 미니 사전 -----
+    def vocab_terms(self) -> dict:
+        """점선 밑줄용 단어장 표현 목록."""
+        return {"terms": vocab.terms(self._services.store), "toast_seconds": rules.AUTOSAVE_TOAST_SECONDS}
+
+    def vocab_add(self, text: str, meaning_ko: str = "", source: str = "manual", context: dict | None = None,
+                  part_of_speech: str = "", stage: str | None = None) -> dict:
+        conv = self._conv
+        ctx = dict(context or {})
+        if conv is not None:
+            ctx.setdefault("conversation_id", conv.session.id)
+            ctx.setdefault("mode", conv.mode)
+            ctx.setdefault("topic", conv.session.topic)
+        try:
+            item, created = vocab.add(self._services.store, text, self._now(), meaning_ko=meaning_ko,
+                                      source=source if source in vocab.SOURCES else "manual", context=ctx,
+                                      part_of_speech=part_of_speech, stage=stage)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        return {"item": {"id": item["id"], "text": item["text"]}, "created": created}
+
+    def vocab_undo(self, saved: list) -> dict:
+        return {"undone": vocab.undo(self._services.store, saved if isinstance(saved, list) else [])}
+
+    def vocab_remove(self, item_id: str) -> dict:
+        return {"removed": vocab.remove(self._services.store, str(item_id))}
+
+    def mini_dict(self, text: str, sentence: str = "") -> dict:
+        """단어(또는 드래그한 구) 뜻. 키가 없거나 연결이 안 되면 찾을 수 있는 것만."""
+        text = (text or "").strip()
+        if not text or len(text) > 80:
+            return {"error": "찾을 단어를 다시 골라 주세요."}
+        llm = self._llm.get() if self._services.settings.api_key else None
+        try:
+            entry = self._dict.lookup(llm, text, (sentence or "")[:400])
+        except Exception:
+            traceback.print_exc()
+            return {"error": OTHER_FAIL}
+        found = next((t for t in vocab.terms(self._services.store)
+                      if vocab.norm(t["text"]) in {vocab.norm(entry["text"]), vocab.norm(entry["lemma"])}), None)
+        entry["in_vocab"] = bool(found)
+        if not entry["found"]:
+            entry["error"] = "뜻을 찾지 못했어요. 인터넷 연결이나 API 키를 확인해 주세요."
+        return entry
 
     # ----- 음성 -----
     def _auto_read(self, text: str) -> None:
