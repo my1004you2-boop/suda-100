@@ -57,6 +57,9 @@ STAGE_MIX = {
 }
 STAGE_TOPICS = {"colloquial": ["일상", "카페", "여행"], "slang": ["친구 단톡", "SNS 댓글", "유튜브"],
                 "idiom": ["회의", "드라마 장면", "스몰토크"]}
+STAGE_GOAL_DESC = {"colloquial": "실전 사용 횟수로 체크 · 실버부터 슬랭 맛보기",
+                   "slang": "친구 모드·커스텀 대화에서만 써 보기 권장",
+                   "idiom": "뜻 이해 → 회의·스몰토크에서 써 보기"}
 STAGE_EXAMPLE = {"colloquial": "I'm so wiped out.", "slang": "I'm dead.", "idiom": "I'm running on fumes."}
 DEFAULT_STAGE = "colloquial"   # 랭크 정보가 없을 때
 

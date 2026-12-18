@@ -386,3 +386,18 @@ def test_chat_level_and_stage_come_from_rank(make_api):
     api.start_chat("daily")
     assert api._conv.level == 1.0 and api._conv.stage == "colloquial"
     assert "EXPRESSION STAGE" in api._conv._system()
+
+
+def test_rank_up_is_announced_to_the_window(make_api):
+    from talk import expressions, rank, rules
+    api = make_api([OPENING, turn()], settings=Settings(api_key="k", daily_goal_min=0))
+    events = []
+    api._emit = events.append
+    for _ in range(rules.QUEST_QUIZ_COUNT):
+        rank.record_quiz(api._services.store, TODAY, True)
+    expr = expressions.peek_expression(api._services.store, TODAY, "colloquial")["text"]
+    api.start_chat("daily")
+    api.opening()
+    api.send(f"I {expr} it")
+    assert events and events[-1]["type"] == "rank" and events[-1]["kind"] == "rank_up"
+    assert "2단" in events[-1]["message"]

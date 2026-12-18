@@ -196,6 +196,7 @@ class Api:
         quests = rank.quests(data, today, done, goal, expr["text"])
         return {
             "greeting": f"{name}님, {hello}" if name else hello,
+            "name": name,
             "initial": name[:1],
             "quote": QUOTES[today.toordinal() % len(QUOTES)],
             "date_label": date_title(today.isoformat()),
@@ -233,7 +234,8 @@ class Api:
             traceback.print_exc()
             return self._rank_load(), None
         if event:
-            self._emit({"type": "rank", **event, "message": self._rank_message(event)})
+            self._emit({"type": "rank", "kind": event["type"], "rank": event.get("rank"),
+                        "message": self._rank_message(event)})
         return data, event
 
     @staticmethod
@@ -300,7 +302,7 @@ class Api:
         for st in expressions.STAGES:
             ts = [t for t in tiers if t["stage"] == st]
             stages.append({"id": st, "num": expressions.STAGE_NUM[st], "name": expressions.STAGE_KO[st],
-                           "goal": expressions.STAGE_GOAL[st], "tiers": f"{ts[0]['name']} ~ {ts[-1]['name']}",
+                           "goal": {"title": expressions.STAGE_GOAL[st], "desc": rules.STAGE_GOAL_DESC[st]}, "tiers": f"{ts[0]['name']} ~ {ts[-1]['name']}",
                            "mix": [{"stage": k, "name": expressions.STAGE_KO[k], "pct": v}
                                    for k, v in rules.STAGE_MIX[st].items()],
                            "topics": rules.STAGE_TOPICS[st], "example": rules.STAGE_EXAMPLE[st]})
