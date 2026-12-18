@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from talk.config import Settings, load_settings  # noqa: E402
-from talk.dictionary import EXPLAIN_SCHEMA  # noqa: E402
+from talk.dictionary import ENTRY_SCHEMA, EXPLAIN_SCHEMA, KO_SCHEMA  # noqa: E402
 from talk.prompts import OPENING_SCHEMA  # noqa: E402
 from talk.services import Services  # noqa: E402
 from talk.store import Store  # noqa: E402
@@ -45,6 +45,27 @@ EXPLAIN = {"lemma": "crowded", "pos": "adjective", "meaning_ko": "붐비는, 사
            "context_ko": "\"(한강에) 사람 많았어요?\"라고 묻는 말이에요", "stage": None}
 
 
+ENTRY = {
+    "found": True, "headword": "follow up on", "pos": "phrasal verb", "stage": "colloquial",
+    "usage_scope": {"friend": "ok", "work": "ok", "formal": "caution"},
+    "senses": [{"meaning_ko": "(일·문제를) 후속 조치하다, 이어서 처리하다",
+                "example_en": "I'll follow up on the schedule tomorrow.", "example_ko": "내일 일정 건은 제가 이어서 챙길게요."},
+               {"meaning_ko": "(연락·질문을) 다시 확인하다", "example_en": "Just following up on my last email.",
+                "example_ko": "지난번 메일 관련해서 다시 연락드려요."}],
+    "common_mistake": {"wrong": "follow up the schedule", "right": "follow up on the schedule"},
+    "similar": [{"text": "check in on", "meaning_ko": "진행 상황을 가볍게 확인"},
+                {"text": "get back to", "meaning_ko": "나중에 답을 주다"}, {"text": "look into", "meaning_ko": "알아보다, 조사하다"}],
+}
+KO = {"options": [
+    {"text": "make plans", "situation": "일상", "desc_ko": "친구와 놀 약속 · 일상", "example_en": "Let's make plans for Saturday.",
+     "natural": True, "stage": "colloquial"},
+    {"text": "set up a meeting", "situation": "비즈니스", "desc_ko": "회의·미팅 일정 · 업무",
+     "example_en": "Can we set up a meeting next week?", "natural": False, "stage": None},
+    {"text": "make an appointment", "situation": "예약", "desc_ko": "병원·미용실 등 예약",
+     "example_en": "I made an appointment with my dentist.", "natural": False, "stage": None}],
+    "practice_ko": "AI 친구와 주말 약속을 잡아 보세요"}
+
+
 class PreviewLLM:
     """응답 모양(스키마)에 맞춰 정해진 가짜 답을 준다."""
     model = "preview"
@@ -55,6 +76,10 @@ class PreviewLLM:
         if schema is EXPLAIN_SCHEMA:
             word = history[-1][1].split("\n")[0].removeprefix("Word: ")
             return {**EXPLAIN, "lemma": word} if word != "crowded" else EXPLAIN
+        if schema is ENTRY_SCHEMA:
+            return {**ENTRY, "headword": history[-1][1]} if history[-1][1] != "follow up on" else ENTRY
+        if schema is KO_SCHEMA:
+            return KO
         if "mistakes" in schema.get("properties", {}):
             return TURN
         return {"topic_summary": "Weekend at the Han River.", "new_facts": []}
