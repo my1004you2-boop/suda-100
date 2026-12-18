@@ -1,3 +1,3 @@
-from talk.ui.app import run
+from talk.webui.app import run
 
 run()

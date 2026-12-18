@@ -27,11 +27,13 @@ AI와 하루 20~30분 **영어로 수다를 떨면서** 원어민처럼 말하�
 - **수준이 조금씩 올라가요**: 주마다 대화 수준이 올라감. 처음엔 티 나게, 높아질수록 천천히
 - **기록**: 지난 대화를 교정·번역 카드 그대로 다시 보기
 - **글자 복사**: 말풍선과 카드 글자를 마우스로 드래그해 선택하고 Ctrl+C로 복사
+- **화면 테마**: 라이트 / 다크 / 시스템 기본(Windows 설정 따라가기). 고르면 바로 바뀌고 다음에 켜도 유지
 
 ## 필요 환경
 
 - Windows 10 / 11
 - [Python 3.10 이상](https://www.python.org/downloads/) — 설치할 때 **"Add python.exe to PATH"** 체크
+- Microsoft Edge WebView2 런타임 — Windows 11과 최신 Windows 10에는 기본으로 들어 있어요
 - [Google Gemini API 키](https://aistudio.google.com/apikey) — 무료 등급으로 하루 30분 정도는 충분해요
 
 ## 설치와 실행
@@ -51,7 +53,7 @@ AI와 하루 20~30분 **영어로 수다를 떨면서** 원어민처럼 말하�
 
 | 파일 | 내용 |
 |---|---|
-| `settings.json` | Gemini API 키, 목소리, 하루 목표 시간 |
+| `settings.json` | Gemini API 키, 목소리, 하루 목표 시간, 화면 테마 |
 | `data/` | 대화 기록, 기억, 일일 리포트, 주간 평가서 |
 
 ## 알아 두실 점
