@@ -165,7 +165,7 @@ function build(screen, data, params) {
           h("div", { class: "card-title", text: "AI 연결" }),
           h("div", { class: "field" },
             h("div", { class: "field-row" }, h("span", { class: "field-label", text: "Gemini API 키" }),
-              h("a", { href: data.key_help_url, target: "_blank", rel: "noopener", class: "small",
+              h("a", { href: data.key_help_url, target: "_blank", rel: "noopener", class: "small hit",
                 style: "color: var(--text2)", text: "발급 방법 보기 ↗" })),
             h("div", { class: "row" }, key, testBtn), keyStatus),
           h("div", { class: "field" }, h("span", { class: "field-label", text: "모델" }), modelSelect, modelCustom),

@@ -10,7 +10,7 @@
   --surface2: #FBF8F1;
   --text: #22263D;
   --text2: #3D4154;
-  --sub: #6E6E76;
+  --sub: #62626A;
   --border: #E7E0D4;
   --border2: #D3C9B8;
   --primary: #22263D;
@@ -18,12 +18,12 @@
   --brand: #F0784B;
   --onbrand: #22263D;
   --brandtint: #FCE0D3;
-  --brandtext: #B04E28;
+  --brandtext: #A04621;
   --userchat: #FCE0D3;
   --aichat: #FFFFFF;
-  --success: #43856A;
+  --success: #36705A;
   --successtint: #E2EFE7;
-  --error: #C44E48;
+  --error: #B5423C;
   --warning: #C58B32;
   --deep: #22263D;
   --ondeep: #F7F3EA;
@@ -54,7 +54,7 @@
   --tier-emerald: #357559;     --tier-emerald-tint: #E2EFE7;
   --tier-diamond: #2D66C2;     --tier-diamond-tint: #E3ECF9;
   --tier-master: #6B3FC0;      --tier-master-tint: #ECE6F8;
-  --tier-grandmaster: #B9403A; --tier-grandmaster-tint: #F5E2E0;
+  --tier-grandmaster: #A83A34; --tier-grandmaster-tint: #F5E2E0;
   --tier-challenger: #765A00;  --tier-challenger-tint: #FBF3D2;
 }
 
