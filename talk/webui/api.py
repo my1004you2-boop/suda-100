@@ -10,7 +10,7 @@ import traceback
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
-from talk import expressions, personas, promo, quiz, rank, rules, vocab
+from talk import daily_view, expressions, personas, promo, quiz, rank, rules, vocab
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
 from talk.dictionary import Dictionary
@@ -107,6 +107,8 @@ def _error(exc: Exception) -> str:
 
 
 class Api:
+    auto_daily_ai = True   # 대화를 마치면 AI 코멘트를 뒤에서 미리 만든다 (테스트는 끈다)
+
     def __init__(self, services: Services, today=date.today, now=datetime.now, model_lister=list_models):
         self._services = services
         self._model_lister = model_lister
@@ -222,6 +224,7 @@ class Api:
             "promo": self._promo_view(data, today),
             "decay": rank.decay_status(data, today),
             "review": self._review(),
+            "tip": self._tip(today),
             "event": event,
             "recommended": plan.recommended,
             "selected": picked or plan.recommended,
@@ -491,9 +494,22 @@ class Api:
         """승급전 결과(5-3 성공, 5-4 아쉬움). 없으면 {}."""
         return self._promo_result or {}
 
+    def _tip(self, today) -> dict | None:
+        """어제 리포트의 '내일 추천' → 오늘 홈의 '오늘의 추천'."""
+        try:
+            tip = daily_view.latest_tip(self._services.store, today)
+        except Exception:
+            traceback.print_exc()
+            return None
+        if tip:
+            tip["mode_label"] = mode_label(tip["mode"])
+        return tip
+
     def _modes(self, plan) -> list[dict]:
+        tip = self._tip(self._today())
+        best = tip["mode"] if tip else plan.recommended   # 어제 리포트의 내일 추천이 있으면 그걸 추천
         return [{"id": m, "label": MODE_LABELS[m], "desc": MODE_DESC[m], "topic": plan.topics[m],
-                 "default": m == DEFAULT_MODE, "recommended": m == plan.recommended} for m in MODE_LABELS]
+                 "default": m == DEFAULT_MODE, "recommended": m == best} for m in MODE_LABELS]
 
     def modes(self) -> dict:
         """대화 화면의 모드 고르기 창: 기본 모드 4개 + 오늘 목표 시간."""
@@ -763,6 +779,7 @@ class Api:
             traceback.print_exc()  # 다음에 앱을 켤 때 다시 정리한다
             return {"go": "home"}
         self._rank_refresh()
+        self._daily_ai_later(session.date)
         return {"go": "daily", **({"saved_persona": saved_name} if saved_name else {})}
 
     # ----- 단어장 · 미니 사전 -----
@@ -976,6 +993,49 @@ class Api:
     # ----- 일일 리포트 -----
     def daily_list(self) -> list[dict]:
         return [{"date": d, "title": date_title(d)} for d in daily_dates(self._services.store)]
+
+    def daily_view(self, iso: str | None = None) -> dict | None:
+        """일일 리포트 (시안 3-3). iso가 없으면 가장 최근 리포트. 리포트가 하나도 없으면 None."""
+        store = self._services.store
+        if not iso:
+            dates = daily_dates(store)
+            if not dates:
+                return None
+            iso = dates[0]
+        out = daily_view.view(store, iso, self._today(), mode_label)
+        if out:
+            out["title"] = date_title(iso)
+            out["repeated"] = [dict(r, first_seen_title=short_date(r["first_seen"])) if r.get("first_seen") else r
+                               for r in out["repeated"]]
+            out["ai"] = self._ai_view(out["ai"])
+        return out
+
+    @staticmethod
+    def _ai_view(ai: dict | None) -> dict | None:
+        return dict(ai, rec_label=mode_label(ai["rec_mode"])) if ai else None
+
+    def daily_ai(self, iso: str) -> dict:
+        """AI 코멘트·내일 추천을 만든다 (처음 볼 때 한 번). {ai} 또는 {error}."""
+        if not self._services.settings.api_key:
+            return {"error": "Gemini API 키를 넣으면 AI 코멘트를 받을 수 있어요", "need_key": True}
+        try:
+            ai = daily_view.make_ai(self._llm.get(), self._services.store, iso, mode_label)
+        except Exception as exc:
+            traceback.print_exc()
+            return {"error": _error(exc)}
+        return {"ai": self._ai_view(ai)}
+
+    def _daily_ai_later(self, iso: str) -> None:
+        """대화를 마친 뒤 뒤에서 AI 코멘트를 미리 만들어 둔다. 실패해도 리포트를 열 때 다시 만든다."""
+        if not self.auto_daily_ai or not self._services.settings.api_key:
+            return
+
+        def run():
+            try:
+                daily_view.make_ai(self._llm.get(), self._services.store, iso, mode_label)
+            except Exception:
+                traceback.print_exc()
+        threading.Thread(target=run, daemon=True).start()
 
     def daily(self, iso: str) -> dict | None:
         report = load_daily(self._services.store, iso) if iso else None

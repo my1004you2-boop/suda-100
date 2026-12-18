@@ -1,7 +1,7 @@
 // 홈 (시안 2-1 평소, 2-2 승급전 대기): 단 막대, 오늘의 퀘스트(또는 승급전 카드), 친구(준비 중), 복습할 표현.
 import { call } from "../bridge.js";
 import { emptyState, fill, h, icon, loading, toast } from "../dom.js";
-import { chatActive } from "./chat.js";
+import { chatActive, startChat } from "./chat.js";
 
 // 티어 육각형 (티어 색은 tokens.css의 --tier-*)
 export function hex(n, tierId, cls = "") {
@@ -106,6 +106,18 @@ function questCard(home, ctx) {
     weekMini(home));
 }
 
+// 어제 리포트의 '내일 추천' (시안 3-3 → 다음 날 홈)
+function tipRow(home, active) {
+  const t = home.tip;
+  if (!t) return null;
+  return h("div", { class: "home-tip" },
+    h("div", { class: "grow" },
+      h("div", { class: "small sub strong", text: `오늘의 추천 · ${t.from}에서` }),
+      h("div", { class: "strong", text: `${t.mode_label} · ${t.text} (${t.minutes}분)` })),
+    active ? null : h("button", { class: "btn small pill outline", text: "이걸로 시작",
+      "aria-label": `${t.mode_label} 모드로 대화 시작`, onclick: () => startChat(t.mode) }));
+}
+
 function promoCard(home, ctx) {
   const p = home.promo;
   const dots = Array.from({ length: p.tries_total }, (_, i) => h("i", { class: i < p.tries_left ? "on" : "" }));
@@ -161,6 +173,7 @@ export function render(root, ctx) {
         h("h1", { class: "title", text: home.greeting }),
         h("p", { class: "subtitle", text: `"${home.quote}" · ${home.date_label}` }))),
       banner,
+      tipRow(home, home.chat_active || chatActive()),
       h("div", { class: "home-top" }, rankCard(home, ctx.go),
         home.rank.promo_ready ? promoCard(home, ctx) : questCard(home, ctx)),
       h("div", { class: "home-bottom" }, friendsCard(home), reviewCard(home, ctx)));

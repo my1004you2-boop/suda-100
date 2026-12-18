@@ -1,13 +1,14 @@
 // 주간 리포트 (예전 '주간 평가' 화면을 새 디자인으로).
 import { call } from "../bridge.js";
 import { emptyState, fill, h, loading } from "../dom.js";
+import { reportToggle } from "./daily.js";
 
-export function render(root) {
+export function render(root, { go }) {
   const select = h("select", { class: "select", style: "width: auto", "aria-label": "주 고르기" });
   const body = h("div", {}, loading());
   root.append(h("div", { class: "screen" },
     h("div", { class: "screen-head" }, h("div", { class: "grow" }, h("h1", { class: "title", text: "주간 리포트" })),
-      select),
+      select, reportToggle("weekly", go)),
     body));
 
   call("weekly_list").then((weeks) => {

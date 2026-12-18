@@ -1,7 +1,7 @@
 """웹 화면이 부르는 Api: 창 없이 FakeLLM과 임시 저장소로 확인한다."""
 
 import json
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -29,6 +29,7 @@ def make_api(tmp_path):
                             settings_path=tmp_path / "settings.json")
         api = Api(services, today=lambda: TODAY, now=lambda: datetime(2026, 12, 14, 9, 0))
         api.fake = fake
+        api.auto_daily_ai = False
         return api
     return factory
 
@@ -511,3 +512,50 @@ def test_persona_preview_needs_who_and_situation(make_api):
     api = make_api([OPENING])
     assert "error" in api.persona_preview({**PERSONA, "who": ""})
     assert api.persona_preview(PERSONA)["text"] == OPENING["reply"]
+
+
+DAILY_AI = {"comment": "주말 이야기를 잘 이어 갔어요. 과거형을 연습해요.", "focus": "과거형", "rec_mode": "verb",
+            "rec_text": "어제 한 일 말하기", "rec_minutes": 5}
+
+
+def test_daily_view_and_ai_comment(make_api):
+    api = make_api([OPENING, turn(correction=CORR), SUMMARY, DAILY_AI])
+    assert api.daily_view() is None
+    api.start_chat("daily")
+    api.opening()
+    api.send("i cant choose one of them")
+    api.end_chat()
+    v = api.daily_view()
+    assert v["title"] and v["kpis"]["sentences"]["value"] == 1 and v["kpis"]["rate"]["value"] == 100
+    assert v["sessions"][0]["label"] == "일상 대화" and v["ai"] is None
+    r = api.daily_ai(v["date"])
+    assert r["ai"]["rec_label"] == "동사 강화" and api.daily_view(v["date"])["ai"]["rec_text"] == "어제 한 일 말하기"
+    json.dumps(api.daily_view(v["date"]))
+
+
+def test_daily_ai_needs_key_and_reports_failure(make_api):
+    api = make_api([OPENING, turn(), SUMMARY])
+    api.start_chat("daily")
+    api.opening()
+    api.send("hello there")
+    api.end_chat()
+    iso = api.daily_view()["date"]
+    assert api.daily_ai(iso)["error"]   # FakeLLM에 답이 없으면 오류 문구
+    api._services.settings.api_key = ""
+    assert api.daily_ai(iso)["need_key"] is True
+
+
+def test_yesterdays_tip_shows_on_home_and_picker(make_api):
+    api = make_api([OPENING, turn(), SUMMARY, DAILY_AI])
+    api.start_chat("daily")
+    api.opening()
+    api.send("hello there")
+    api.end_chat()
+    day = date.fromisoformat(api.daily_view()["date"])   # 대화는 실제 날짜로 기록된다
+    api.daily_ai(day.isoformat())
+    api._today = lambda: day
+    assert api.home()["tip"] is None   # 오늘 리포트의 추천은 내일 홈에
+    api._today = lambda: day + timedelta(days=1)
+    tip = api.home()["tip"]
+    assert tip["mode"] == "verb" and tip["mode_label"] == "동사 강화" and tip["from"] == "어제 리포트"
+    assert [m["id"] for m in api.modes()["modes"] if m["recommended"]] == ["verb"]

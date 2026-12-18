@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from talk.config import Settings, load_settings  # noqa: E402
+from talk.daily_view import AI_SCHEMA as DAILY_AI_SCHEMA  # noqa: E402
 from talk.dictionary import ENTRY_SCHEMA, EXPLAIN_SCHEMA, KO_SCHEMA  # noqa: E402
 from talk.expressions import DAILY_SCHEMA, EXPRESSIONS  # noqa: E402
 from talk.prompts import OPENING_SCHEMA  # noqa: E402
@@ -66,6 +67,10 @@ KO = {"options": [
      "example_en": "I made an appointment with my dentist.", "natural": False, "stage": None}],
     "practice_ko": "AI 친구와 주말 약속을 잡아 보세요"}
 
+DAILY_AI = {"comment": "주말 이야기를 길게 이어 간 점이 좋았어요. 지난 일을 말할 때 아직 현재형이 나와요. "
+                       "내일은 과거형 동사를 의식하면서 어제 한 일을 이야기해 보세요.",
+            "focus": "과거형 동사", "rec_mode": "verb", "rec_text": "과거형으로 어제 한 일 말하기", "rec_minutes": 5}
+
 
 class PreviewLLM:
     """응답 모양(스키마)에 맞춰 정해진 가짜 답을 준다."""
@@ -81,6 +86,8 @@ class PreviewLLM:
             return {**ENTRY, "headword": history[-1][1]} if history[-1][1] != "follow up on" else ENTRY
         if schema is KO_SCHEMA:
             return KO
+        if schema is DAILY_AI_SCHEMA:
+            return DAILY_AI
         if schema is DAILY_SCHEMA:
             return EXPRESSIONS[8]
         if "mistakes" in schema.get("properties", {}):
