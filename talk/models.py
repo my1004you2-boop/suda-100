@@ -3,7 +3,7 @@
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
-Mode = Literal["daily", "business", "verb", "pattern"]
+Mode = Literal["daily", "business", "verb", "pattern", "custom"]   # custom = 커스텀 페르소나
 Style = Literal["ai_story", "role_swap", "ai_secret", "ai_disagree", "user_first", "goal_roleplay"]
 
 MODES: list[str] = ["daily", "business", "verb", "pattern"]
@@ -93,6 +93,7 @@ class Session(_Json):
     model: str = ""            # 판정한 Gemini 모델 (분석용, 옛 파일은 "")
     prompt_version: str = ""   # prompts.PROMPT_VERSION
     practice: list[str] = field(default_factory=list)   # 단어장·사전에서 고른 연습 표현 (없으면 [])
+    persona: dict | None = None   # 커스텀 페르소나 대화면 그때의 페르소나 사본 (페르소나를 지워도 남는다)
     promo: dict | None = None   # 승급전이면 결과 {rank, mission, expressions, used, corrections, result}
 
     @classmethod

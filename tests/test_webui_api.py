@@ -472,3 +472,42 @@ def test_promo_waits_for_a_running_chat(make_api):
     api = _promo_api(make_api, [])
     api.start_chat("daily")
     assert api.promo_start()["chat_active"]
+
+
+PERSONA = {"who": "브루클린 카페 바리스타", "traits": ["수다스러운"], "level": "normal",
+           "situation": "아침 커피 주문", "me": ""}
+
+
+def test_custom_persona_one_time_is_deleted_but_report_stays(make_api):
+    api = make_api([turn(), SUMMARY])
+    assert api.persona_form()["values"]["name"] == "커스텀 1"
+    chat = api.start_custom(PERSONA, None, {"text": "Hey there! What can I get you?", "translation_ko": "뭐 드릴까요?"})["chat"]
+    assert chat["mode"] == "custom" and chat["mode_label"] == "커스텀 1" and chat["persona"]["initials"] == "C1"
+    assert chat["messages"][0]["text"] == "Hey there! What can I get you?"   # 미리보기 첫마디를 그대로
+    assert "CUSTOM ROLE-PLAY" in api._conv._system() and "MODE:" not in api._conv._system()
+    api.send("An iced latte, please")
+    assert api.end_chat({"keep": False}) == {"go": "daily"}
+    assert api.modes()["custom"] == []
+    s = api._services.store.list_sessions()[-1]
+    assert s.persona["who"] == "브루클린 카페 바리스타"
+    assert api.daily(s.date)["modes"] == ["커스텀"]
+
+
+def test_custom_persona_saved_as_preset_and_reused(make_api):
+    api = make_api([turn(), SUMMARY, OPENING])
+    api.start_custom(PERSONA, None, {"text": "Hi!"})
+    api.send("Hello")
+    assert api.end_chat({"keep": True, "name": "브루클린 바리스타"})["saved_persona"] == "브루클린 바리스타"
+    custom = api.modes()["custom"]
+    assert [c["label"] for c in custom] == ["브루클린 바리스타"] and custom[0]["badge"] == "방금 저장"
+    chat = api.start_custom(None, custom[0]["id"])["chat"]
+    assert chat["persona"]["saved"] and chat["mode_label"] == "브루클린 바리스타"
+    assert "error" in api.persona_delete(custom[0]["id"])   # 대화 중에는 못 지운다
+    api.end_chat()
+    assert api.persona_delete(custom[0]["id"])["removed"] and api.modes()["custom"] == []
+
+
+def test_persona_preview_needs_who_and_situation(make_api):
+    api = make_api([OPENING])
+    assert "error" in api.persona_preview({**PERSONA, "who": ""})
+    assert api.persona_preview(PERSONA)["text"] == OPENING["reply"]

@@ -10,7 +10,7 @@ import traceback
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 
-from talk import expressions, promo, quiz, rank, rules, vocab
+from talk import expressions, personas, promo, quiz, rank, rules, vocab
 from talk.config import APP_NAME, THEMES, save_settings
 from talk.conversation import Conversation
 from talk.dictionary import Dictionary
@@ -29,6 +29,7 @@ from talk.startup import run_startup
 MODE_LABELS = {"daily": "일상 대화", "business": "비즈니스", "verb": "동사 강화", "pattern": "구문 강화"}
 MODE_DESC = {"daily": "자유 주제 스몰톡", "business": "회의·메일·면접 표현", "verb": "동사 활용 집중 연습",
              "pattern": "자주 쓰는 문장 패턴"}
+CUSTOM_LABEL = "커스텀"
 DEFAULT_MODE = "daily"   # 모드를 고르지 않고 바로 입력하면 이 모드로 시작한다
 WEEKDAYS = "월화수목금토일"
 LONG_ABSENCE_DAYS = 3
@@ -79,6 +80,10 @@ def short_date(iso: str) -> str:
     return f"{d.month}월 {d.day}일"
 
 
+def mode_label(mode: str) -> str:
+    return CUSTOM_LABEL if mode == "custom" else MODE_LABELS.get(mode, mode)
+
+
 def _autosaved(turn) -> bool:
     """이 턴의 교정이 단어장에 자동 저장되는 경우인지 (vocab.save_corrections와 같은 기준)."""
     return any(not m.voice_sensitive and (m.expr or m.native).strip() for m in turn.mistakes)
@@ -123,6 +128,7 @@ class Api:
         self._promo: dict | None = None          # 진행 중인 승급전 (self._conv와 함께)
         self._promo_pending: dict | None = None  # 준비 화면에서 보여 준 표현 후보 (시작할 때 그대로 쓴다)
         self._promo_result: dict | None = None   # 마지막 승급전 결과 (결과 화면용)
+        self._just_saved: str | None = None       # 방금 저장한 커스텀 페르소나 (목록에 '방금 저장')
 
     # ----- 준비 -----
     def _setup_speech(self) -> None:
@@ -168,6 +174,11 @@ class Api:
     # ----- 공통 -----
     def boot(self) -> dict:
         s = self._services.settings
+        try:   # 앱이 꺼져서 저장할지 묻지 못한 임시 커스텀 페르소나 정리
+            active = self._conv.persona.get("id") if self._conv and self._conv.persona else None
+            personas.drop_unsaved(self._services.store, keep_id=active)
+        except Exception:
+            traceback.print_exc()
         try:   # 예전 실수 기록을 단어장으로 (한 번만)
             vocab.migrate_memory(self._services.store, load_memory(self._services.store), self._now())
         except Exception:
@@ -488,8 +499,105 @@ class Api:
         """대화 화면의 모드 고르기 창: 기본 모드 4개 + 오늘 목표 시간."""
         store, today = self._services.store, self._today()
         done, goal = goal_progress(store, today.isoformat(), self._services.settings)
+        custom = [{"id": p["id"], "label": p["name"], "desc": personas.summary(p),
+                   "badge": "방금 저장" if p["id"] == self._just_saved else "프리셋"}
+                  for p in personas.presets(store)]
         return {"modes": self._modes(get_plan(store, today)), "default": DEFAULT_MODE,
-                "goal": {"done": done, "goal": goal}, "custom": []}
+                "goal": {"done": done, "goal": goal}, "custom": custom}
+
+    # ----- 커스텀 페르소나 (4-1~4-5) -----
+    def persona_form(self, pid: str | None = None) -> dict:
+        """만들기(4-1) 또는 수정. 새로 만들 때 이름은 '커스텀 N'."""
+        store = self._services.store
+        p = personas.get(store, pid) if pid else None
+        values = ({k: p[k] for k in ("name", "who", "traits", "level", "situation", "me")} if p else
+                  {"name": personas.next_name(personas.load(store)), "who": "", "traits": [],
+                   "level": personas.DEFAULT_LEVEL, "situation": "", "me": ""})
+        return {"id": p["id"] if p else None, "values": values, "traits": list(personas.TRAITS),
+                "levels": [{"id": k, "label": v} for k, v in personas.LEVELS.items()],
+                "max_traits": personas.MAX_TRAITS, "initials": personas.initials(values["name"]),
+                "chat_active": self._conv is not None}
+
+    def _persona_conv(self, persona: dict) -> Conversation:
+        store = self._services.store
+        r = self._rank_load()["rank"]
+        stage = rank.stage_of(r)
+        profile = load_profile(store)
+        return Conversation(self._llm.get(), store, get_plan(store, self._today()), "custom", load_memory(store),
+                            level=rank.level_of(r), profile=asdict(profile) if profile else None, stage=stage,
+                            mix=rules.STAGE_MIX[stage], persona=persona)
+
+    def persona_preview(self, values: dict) -> dict:
+        """미리보기 · AI의 첫마디. 저장하지 않는다."""
+        if not self._services.settings.api_key:
+            return {"error": NO_KEY}
+        try:
+            p = {"id": "preview", **personas.clean(values)}
+            p["name"] = p["name"] or "커스텀"
+            text, ko = self._persona_conv(p).first_line()
+        except ValueError as exc:
+            return {"error": str(exc)}
+        except Exception as exc:
+            return {"error": _error(exc)}
+        return {"text": text, "translation_ko": ko}
+
+    def start_custom(self, values: dict | None = None, pid: str | None = None, opening: dict | None = None) -> dict:
+        """커스텀 페르소나로 대화 시작. pid가 있으면 저장한 프리셋, 없으면 새로(임시로) 만든다.
+        opening: 미리보기로 받은 첫마디 {text, translation_ko} — 그대로 첫마디로 쓴다."""
+        if not self._services.settings.api_key:
+            return {"need_key": True, "error": NO_KEY}
+        store = self._services.store
+        with self._lock:
+            if self._conv is not None:
+                return {"error": "진행 중인 대화를 먼저 끝내 주세요.", "chat_active": True}
+            try:
+                if pid:
+                    p = (personas.update(store, pid, values, self._now()) if values
+                         else personas.update(store, pid, personas.get(store, pid) or {}, self._now()))
+                    if p is None:
+                        return {"error": "이 페르소나를 찾지 못했어요."}
+                else:
+                    p = personas.create(store, values or {}, self._now())
+            except ValueError as exc:
+                return {"error": str(exc)}
+            conv = self._persona_conv(p)
+            if isinstance(opening, dict) and str(opening.get("text") or "").strip():
+                conv.seed_opening(str(opening["text"]), opening.get("translation_ko"))
+            self._conv = conv
+        return {"chat": self._chat_info()}
+
+    def persona_save(self, pid: str, values: dict) -> dict:
+        """프리셋 수정 (4-5에서 고른 것을 고칠 때)."""
+        try:
+            p = personas.update(self._services.store, str(pid), values)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if p is None:
+            return {"error": "이 페르소나를 찾지 못했어요."}
+        if values.get("name"):
+            personas.keep(self._services.store, p["id"], values["name"])
+        return {"ok": True}
+
+    def persona_delete(self, pid: str) -> dict:
+        conv = self._conv
+        if conv is not None and conv.persona and conv.persona.get("id") == pid:
+            return {"error": "지금 대화 중인 페르소나는 대화를 끝낸 뒤 지울 수 있어요."}
+        return {"removed": personas.remove(self._services.store, str(pid))}
+
+    def _persona_after_chat(self, conv, choice) -> str | None:
+        """대화를 마칠 때 (4-3·4-4): 임시 페르소나를 프리셋으로 저장하거나 지운다. 저장한 이름을 돌려준다."""
+        if not conv.persona or not isinstance(choice, dict):
+            return None
+        store, pid = self._services.store, conv.persona["id"]
+        cur = personas.get(store, pid)
+        if cur is None or cur.get("saved"):
+            return None
+        if choice.get("keep"):
+            p = personas.keep(store, pid, str(choice.get("name") or ""))
+            self._just_saved = pid
+            return p["name"] if p else None
+        personas.remove(store, pid)   # 일회용: 대화 기록과 리포트는 남는다
+        return None
 
     def pick_mode(self, mode: str) -> None:
         if mode in MODE_LABELS:
@@ -503,8 +611,13 @@ class Api:
         conv = self._conv
         if conv is None:
             return None
-        info = {"mode": conv.mode, "mode_label": MODE_LABELS[conv.mode], "topic": conv.session.topic,
+        info = {"mode": conv.mode, "mode_label": mode_label(conv.mode), "topic": conv.session.topic,
                 "messages": _messages(conv.session)}
+        if conv.persona:
+            p = personas.get(self._services.store, conv.persona["id"]) or conv.persona
+            info["mode_label"] = p["name"]
+            info["persona"] = {"id": p["id"], "name": p["name"], "who": p["who"], "saved": bool(p.get("saved")),
+                               "initials": personas.initials(p["name"])}
         if self._promo is not None:
             info["promo"] = self._promo_live(conv)
         return info
@@ -622,7 +735,7 @@ class Api:
             out["promo_done"] = self._promo_check(conv)
         return out
 
-    def end_chat(self) -> dict:
+    def end_chat(self, persona: dict | None = None) -> dict:
         """대화를 마무리한다. 내가 한 말이 없으면 버리고 홈으로, 있으면 정리한 뒤 일일 리포트로."""
         if self._promo is not None and self._conv is not None:   # 승급전 '도전 그만하기'
             conv = self._conv
@@ -635,17 +748,22 @@ class Api:
         if conv is None:
             return {"go": "home"}
         store, session = self._services.store, conv.session
+        saved_name = None
+        try:
+            saved_name = self._persona_after_chat(conv, persona)
+        except Exception:
+            traceback.print_exc()
         if not any(m.role == "user" for m in session.messages):
             conv.discard()
             store.delete_session(session.id)
-            return {"go": "home"}
+            return {"go": "home", **({"saved_persona": saved_name} if saved_name else {})}
         try:
             finalize_session(self._llm.get(), store, session)
         except Exception:
             traceback.print_exc()  # 다음에 앱을 켤 때 다시 정리한다
             return {"go": "home"}
         self._rank_refresh()
-        return {"go": "daily"}
+        return {"go": "daily", **({"saved_persona": saved_name} if saved_name else {})}
 
     # ----- 단어장 · 미니 사전 -----
     def vocab_terms(self) -> dict:
@@ -686,7 +804,7 @@ class Api:
         return {**it, "status": status, "status_ko": vocab.STATUS_KO[status], "due": vocab.is_due(it, now),
                 "frequent": it.get("mistake_count", 0) >= rules.VOCAB_FREQUENT_MISTAKE,
                 "date_label": day, "mode": ctx.get("mode", ""), "forms": vocab.variants(it["text"]),
-                "mode_label": MODE_LABELS.get(ctx.get("mode", ""), ""), "conversation_id": ctx.get("conversation_id", "")}
+                "mode_label": mode_label(ctx.get("mode", "")) if ctx.get("mode") else "", "conversation_id": ctx.get("conversation_id", "")}
 
     def vocab_list(self) -> dict:
         """단어장 화면(6-1): 항목 전부(최근순)와 필터 이름표. 거르기는 화면에서 한다."""
@@ -755,7 +873,7 @@ class Api:
             for m in sess.messages:
                 if m.role == "user" and vocab.uses(m.text, text):
                     out.append({"text": m.text, "date_label": short_date(sess.date),
-                                "mode_label": MODE_LABELS.get(sess.mode, ""), "session_id": sess.id})
+                                "mode_label": mode_label(sess.mode), "session_id": sess.id})
                     if len(out) >= limit:
                         return out
         return out
@@ -865,7 +983,7 @@ class Api:
             return None
         return {
             "title": date_title(report["date"]),
-            "modes": list(dict.fromkeys(MODE_LABELS.get(x["mode"], x["mode"]) for x in report["sessions"])),
+            "modes": list(dict.fromkeys(mode_label(x["mode"]) for x in report["sessions"])),
             "topics": list(dict.fromkeys(x["topic"] for x in report["sessions"])),
             "minutes": report["seconds"] // 60,
             "user_messages": report["user_messages"],
@@ -901,7 +1019,7 @@ class Api:
         for x in reversed([x for x in self._services.store.list_sessions() if x.messages]):
             t = datetime.fromisoformat(x.started)
             out.append({"id": x.id, "title": f"{t.month}월 {t.day}일 {t:%H:%M}",
-                        "mode_label": MODE_LABELS.get(x.mode, x.mode), "topic": x.topic,
+                        "mode_label": mode_label(x.mode), "topic": x.topic,
                         "minutes": x.seconds // 60})
         return out
 

@@ -158,7 +158,8 @@ def stage_guide(stage: str | None, mix: dict | None) -> str:
 
 def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_streak: int,
                         level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
-                        stage: str | None = None, mix: dict | None = None, mission: dict | None = None) -> str:
+                        stage: str | None = None, mix: dict | None = None, mission: dict | None = None,
+                        persona: dict | None = None) -> str:
     topic = plan.topics.get(mode, "")
     targets = memory.get("mistakes", {})
     target_lines = [f"- \"{targets[k]['native']}\" (instead of \"{targets[k]['original']}\")"
@@ -173,8 +174,9 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         level_guide(level),
         stage_guide(stage, mix),
         profile_text(profile),
+        persona_text(persona) if persona else
         "MODE: " + MODE_TEXT[mode].format(topic=topic, verb=plan.verb, patterns=", ".join(plan.patterns)),
-        "STYLE: " + STYLE_TEXT[plan.style],
+        "" if persona else "STYLE: " + STYLE_TEXT[plan.style],
         "Never ask more than two questions in a row across your turns. Mix in your own stories, reactions "
         "and opinions so the user also asks, reacts and leads.",
     ]
@@ -227,6 +229,31 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "meaning_ko = its short Korean meaning. stage = colloquial, slang or idiom when expr is one, else null.\n"
         "- targets_used_correctly: hidden-practice keys the user just used correctly.")
     return "\n\n".join(p for p in parts if p)
+
+
+PERSONA_TRAITS = {"친절한": "kind", "수다스러운": "chatty", "유머 있는": "funny", "차분한": "calm",
+                  "빠른 말투": "fast-talking"}
+PERSONA_LEVEL = {
+    "easy": "Speak simply: common words, short sentences, one idea at a time.",
+    "normal": "",
+    "native": "Speak at natural native speed: contractions, idioms and casual phrasing, like a real local.",
+}
+
+
+def persona_text(p: dict) -> str:
+    """커스텀 페르소나 역할극. 사용자가 한국어로 적은 설명도 영어 대화로 옮긴다."""
+    traits = ", ".join(PERSONA_TRAITS.get(t, t) for t in p.get("traits", []))
+    lines = ["CUSTOM ROLE-PLAY: the user designed this character and scene (descriptions may be in Korean; always "
+             "speak English). Stay in character the whole time and keep the scene going naturally.",
+             f"You are: {p.get('who', '')}."]
+    if traits:
+        lines.append(f"Personality and way of talking: {traits}.")
+    lines.append(f"Situation: {p.get('situation', '')}.")
+    if p.get("me"):
+        lines.append(f"The user plays: {p['me']}.")
+    if PERSONA_LEVEL.get(p.get("level")):
+        lines.append(PERSONA_LEVEL[p["level"]])
+    return " ".join(lines)
 
 
 def promo_text(mission: dict) -> str:
