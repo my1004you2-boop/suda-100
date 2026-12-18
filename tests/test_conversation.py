@@ -207,3 +207,17 @@ def test_conversation_passes_profile(tmp_path):
     conv = Conversation(llm, store, PLAN, "daily", MEMORY, now=lambda: NOW, profile={"name": "도연"})
     conv.opening()
     assert "도연" in llm.calls[0][0]
+
+
+def test_mistake_details_parsed_and_cleaned(tmp_path):
+    m = {"key": "k", "original": "go", "native": "went", "area": "grammar"}
+    conv, _, _ = make_conv(tmp_path, [
+        turn(correction={"native": "I went.", "why_ko": "과거", "alt": "I did go."},
+             mistakes=[{**m, "error_type": "tense", "expr": "went", "meaning_ko": "갔다", "stage": "idiom"},
+                       {**m, "error_type": "weird", "stage": "bogus"}, m])])
+    r = conv.send("I go")
+    assert r.correction.alt == "I did go."
+    a, b, c = r.mistakes
+    assert (a.error_type, a.expr, a.meaning_ko, a.stage) == ("tense", "went", "갔다", "idiom")
+    assert (b.error_type, b.stage) == ("other", None)
+    assert (c.error_type, c.expr) == ("", "")

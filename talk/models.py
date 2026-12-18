@@ -23,6 +23,7 @@ class Correction(_Json):
     native: str
     why_ko: str
     extend: str | None = None
+    alt: str | None = None          # "이렇게도 말해요": 같은 뜻의 다른 자연스러운 표현
 
 
 @dataclass
@@ -32,6 +33,10 @@ class Mistake(_Json):
     native: str
     area: str
     voice_sensitive: bool = False
+    error_type: str = ""            # 세부 종류 (prompts.ERROR_TYPES). 단어장 필터와 리포트가 같이 쓴다
+    expr: str = ""                  # 단어장에 저장할 표현 (예: "have (food)")
+    meaning_ko: str = ""
+    stage: str | None = None        # colloquial | slang | idiom | None
 
 
 @dataclass

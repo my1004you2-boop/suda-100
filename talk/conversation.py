@@ -5,7 +5,7 @@ from datetime import date, datetime
 
 from talk.llm import BROKEN_MSG, LLM, LLMError
 from talk.models import Correction, DayPlan, Message, Mistake, Session, TurnResult
-from talk.prompts import (AREA_FALLBACK, AREAS, OPENING_SCHEMA, PROMPT_VERSION, TURN_SCHEMA, build_system_prompt,
+from talk.prompts import (AREA_FALLBACK, AREAS, ERROR_TYPES, OPENING_SCHEMA, STAGES, PROMPT_VERSION, TURN_SCHEMA, build_system_prompt,
                           opening_instruction)
 from talk.store import Store, new_session_id
 
@@ -19,6 +19,15 @@ def _area(raw) -> str:
     return a if a in AREAS else AREA_FALLBACK
 
 
+def _mistake(m: dict) -> Mistake:
+    et = str(m.get("error_type") or "").strip().lower()
+    stage = m.get("stage")
+    return Mistake(m["key"], m["original"], m["native"], _area(m["area"]), bool(m.get("voice_sensitive")),
+                   error_type=et if et in ERROR_TYPES else ("other" if et else ""),
+                   expr=str(m.get("expr") or "").strip(), meaning_ko=str(m.get("meaning_ko") or "").strip(),
+                   stage=stage if stage in STAGES else None)
+
+
 def _parse_turn(data: dict) -> TurnResult:
     reply = data.get("reply")
     if not isinstance(reply, str) or not reply.strip():
@@ -28,13 +37,13 @@ def _parse_turn(data: dict) -> TurnResult:
         return TurnResult(
             reply=reply.strip(),
             reply_ko=data.get("reply_ko") or None,
-            correction=Correction(corr["native"], corr["why_ko"], corr.get("extend") or None) if corr else None,
+            correction=Correction(corr["native"], corr["why_ko"], corr.get("extend") or None,
+                                  corr.get("alt") or None) if corr else None,
             help_ko=data.get("help_ko") or None,
             help_expr=data.get("help_expr") or None,
             user_asked_question=bool(data.get("user_asked_question")),
             user_led=bool(data.get("user_led")),
-            mistakes=[Mistake(m["key"], m["original"], m["native"], _area(m["area"]), bool(m.get("voice_sensitive")))
-                      for m in data.get("mistakes") or []],
+            mistakes=[_mistake(m) for m in data.get("mistakes") or []],
             targets_used_correctly=[str(k) for k in data.get("targets_used_correctly") or []],
         )
     except (KeyError, TypeError) as exc:

@@ -7,11 +7,20 @@ _NSTR = {"type": "STRING", "nullable": True}
 _BOOL = {"type": "BOOLEAN"}
 
 # 프롬프트나 응답 모양을 바꾸면 올린다. 세션마다 기록해서 분석 때 판정 기준이 바뀐 시점을 알 수 있게 한다.
-PROMPT_VERSION = "2026-12-19"   # 프로필(이름·수준·목표·관심 주제) 추가
+PROMPT_VERSION = "2026-12-19b"  # 교정 세부 종류(error_type)·저장 표현·이렇게도 말해요(alt) 추가
 
 # 실수 종류는 이 중 하나로만 기록한다 (자유 문자열이면 집계가 안 된다)
 AREAS = ("grammar", "vocabulary", "expression", "spelling")
 AREA_FALLBACK = "other"
+
+# 실수 세부 종류: 단어장 필터와 리포트가 같은 목록을 쓴다 (값 → 한국어 이름)
+ERROR_TYPES = {
+    "tense": "시제", "article": "관사", "preposition": "전치사", "verb_choice": "동사 선택",
+    "word_order": "어순", "plural": "단수·복수", "question_form": "의문문", "word_choice": "단어 선택",
+    "collocation": "어울리는 표현", "spelling": "철자", "other": "기타",
+}
+# 표현 단계: 구어체 → 슬랭 → 관용구
+STAGES = ("colloquial", "slang", "idiom")
 
 # 프롬프트에 보여 줄 기존 실수 key 개수 (최근에 나온 순)
 MAX_KNOWN_KEYS = 40
@@ -27,7 +36,7 @@ TURN_SCHEMA = {
         "reply_ko": _STR,
         "correction": {
             "type": "OBJECT", "nullable": True,
-            "properties": {"native": _STR, "why_ko": _STR, "extend": _NSTR},
+            "properties": {"native": _STR, "why_ko": _STR, "extend": _NSTR, "alt": _NSTR},
             "required": ["native", "why_ko"],
         },
         "help_ko": _NSTR,
@@ -40,7 +49,10 @@ TURN_SCHEMA = {
                 "type": "OBJECT",
                 "properties": {"key": _STR, "original": _STR, "native": _STR,
                                "area": {"type": "STRING", "enum": list(AREAS)},
-                               "voice_sensitive": _BOOL},
+                               "voice_sensitive": _BOOL,
+                               "error_type": {"type": "STRING", "enum": list(ERROR_TYPES)},
+                               "expr": _STR, "meaning_ko": _STR,
+                               "stage": {"type": "STRING", "enum": list(STAGES), "nullable": True}},
                 "required": ["key", "original", "native", "area"],
             },
         },
@@ -167,7 +179,8 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "speaker would say it, why_ko = 1-2 gentle lines in Korean. Null if it is already natural. Ignore "
         "lowercase letters and missing apostrophes (chat style like \"i cant\" is fine). If the sentence is fine "
         "but very short, occasionally set extend = a slightly longer natural version (add a reason, detail or "
-        "connector).\n"
+        "connector). alt = another natural way to say the corrected sentence (different wording, same meaning), "
+        "or null.\n"
         "- help_ko: if the user asks something in Korean or mixes Korean into the sentence, answer briefly in "
         "Korean here (help_expr = the English expression you taught) and keep the English conversation going "
         "in reply. For such turns, mistakes = [] and user_asked_question = false.\n"
@@ -182,7 +195,11 @@ def build_system_prompt(mode: str, plan: DayPlan, memory: dict, ai_question_stre
         "area = grammar (tense, articles, word order, plurals, question form), vocabulary (wrong or unnatural "
         "single word), expression (unnatural phrasing or collocation as a whole), spelling (typos, misspellings). "
         "voice_sensitive = true only when the message came from speech recognition and the error is about "
-        "articles, word endings or similar-sounding words.\n"
+        "articles, word endings or similar-sounding words. "
+        "error_type = the finer kind: " + ", ".join(ERROR_TYPES) + ". "
+        "expr = the short correct expression worth saving to a vocabulary list (the word or phrase, not the "
+        "whole sentence; mark a needed object in parentheses, e.g. \"have (food)\", \"went\"). "
+        "meaning_ko = its short Korean meaning. stage = colloquial, slang or idiom when expr is one, else null.\n"
         "- targets_used_correctly: hidden-practice keys the user just used correctly.")
     return "\n\n".join(p for p in parts if p)
 
