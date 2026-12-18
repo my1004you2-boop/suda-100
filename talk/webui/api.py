@@ -72,6 +72,24 @@ def short_date(iso: str) -> str:
     return f"{d.month}월 {d.day}일"
 
 
+def _autosaved(turn) -> bool:
+    """이 턴의 교정이 단어장에 자동 저장되는 경우인지 (vocab.save_corrections와 같은 기준)."""
+    return any(not m.voice_sensitive and (m.expr or m.native).strip() for m in turn.mistakes)
+
+
+def _messages(session) -> list[dict]:
+    """메시지 목록. 내 말풍선에는 교정이 단어장에 저장됐는지(autosaved)를 붙인다."""
+    out, k = [], 0
+    for m in session.messages:
+        d = m.to_dict()
+        if m.role == "user":
+            turn = session.turns[k] if k < len(session.turns) else None
+            d["autosaved"] = bool(turn and m.correction and _autosaved(turn))
+            k += 1
+        out.append(d)
+    return out
+
+
 def _error(exc: Exception) -> str:
     return exc.message_ko if isinstance(exc, LLMError) else OTHER_FAIL
 
@@ -198,7 +216,7 @@ class Api:
         if conv is None:
             return None
         return {"mode": conv.mode, "mode_label": MODE_LABELS[conv.mode], "topic": conv.session.topic,
-                "messages": [m.to_dict() for m in conv.session.messages]}
+                "messages": _messages(conv.session)}
 
     def start_chat(self, mode: str) -> dict:
         if not self._services.settings.api_key:
@@ -248,7 +266,8 @@ class Api:
         user, ai = conv.session.messages[-2:]
         self._auto_read(ai.text)
         saved, used = self._vocab_after_turn(conv, user, conv.session.turns[-1])
-        return {"messages": [user.to_dict(), ai.to_dict()], "saved": saved, "used": used}
+        return {"messages": [{**user.to_dict(), "autosaved": bool(saved) and user.correction is not None},
+                             ai.to_dict()], "saved": saved, "used": used}
 
     def _vocab_after_turn(self, conv: Conversation, user, turn) -> tuple[list[dict], list[dict]]:
         """교정은 단어장에 자동 저장하고, 단어장 표현을 썼으면 '사용' 횟수를 올린다. 실패해도 대화는 계속한다."""

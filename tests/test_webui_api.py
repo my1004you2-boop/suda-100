@@ -253,6 +253,8 @@ def test_corrections_autosave_undo_and_usage(make_api):
     api.start_chat("daily")
     out = api.send("I go there yesterday")
     assert [(x["text"], x["created"]) for x in out["saved"]] == [("went", True)]
+    assert out["messages"][0]["autosaved"] is True
+    assert api.chat_state()["chat"]["messages"][0]["autosaved"] is True
     assert [t["text"] for t in api.vocab_terms()["terms"]] == ["went"]
     second = api.send("Then I went home")
     assert second["saved"] == [] and second["used"][0]["status"] == "used"
