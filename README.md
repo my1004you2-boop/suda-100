@@ -42,7 +42,9 @@ AI와 하루 20~30분 **영어로 수다를 떨면서** 원어민처럼 말하�
 ## 필요 환경
 
 - Windows 10 / 11
-- [Python 3.10 이상](https://www.python.org/downloads/) — 설치할 때 **"Add python.exe to PATH"** 체크
+- [Python 3.10 ~ 3.14](https://www.python.org/downloads/windows/) — 설치할 때 **"Add python.exe to PATH"** 체크
+  - **3.15는 아직 안 돼요.** 음성 인식에 쓰는 부품(onnxruntime)이 3.15를 지원하지 않아 설치 중에 `ResolutionImpossible` 오류가 납니다. 다운로드 페이지 목록에서 3.14.x를 골라 주세요.
+  - 설치 뒤 명령 프롬프트에서 `python --version`을 쳐서 `Python 3.14.x`처럼 숫자가 나오는지 확인하세요. `Python`만 나오면 진짜 Python이 아니라 Windows 기본 바로가기가 응답한 거예요.
 - Microsoft Edge WebView2 런타임 — Windows 11과 최신 Windows 10에는 기본으로 들어 있어요
 - [Google Gemini API 키](https://aistudio.google.com/apikey) — 무료 등급으로 하루 30분 정도는 충분해요
 
