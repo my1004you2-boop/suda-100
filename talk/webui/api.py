@@ -199,6 +199,16 @@ class Api:
                 "has_mic": self._has_mic, "chat_active": self._conv is not None,
                 "needs_onboarding": needs_onboarding, "opening": first and not needs_onboarding}
 
+    def nav_badges(self) -> dict:
+        """사이드바 알림 배지: 단어장 = 오늘 복습할 때가 된 표현 수."""
+        try:
+            now = self._now()
+            due = sum(vocab.is_due(it, now) for it in vocab.load(self._services.store)["items"])
+        except Exception:
+            traceback.print_exc()
+            due = 0
+        return {"vocab": due}
+
     # ----- 오프닝 · 이어서 하기 -----
     def _pending_session(self):
         """끝내지 않고 앱을 끈 대화 중 '이어서 할지' 물어볼 것 (가장 최근 하나). 승급전과 오래된 대화는 빼고."""

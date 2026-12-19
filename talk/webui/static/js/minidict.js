@@ -3,6 +3,7 @@
 // 키보드: 영어 문장에 초점을 두고 ←/→로 단어를 고르고 Enter로 연다. Esc로 닫는다.
 import { call } from "./bridge.js";
 import { h, fill, icon } from "./dom.js";
+import { doneCheck } from "./motion.js";
 
 const HOVER_MS = 350;
 const LONG_PRESS_MS = 500;
@@ -126,7 +127,7 @@ export function attachMiniDict(root, { onSpeak = null, onSaved = () => {}, go = 
         addBtn.textContent = "다시 시도";
         return;
       }
-      addBtn.textContent = "✓ 단어장에 있어요";
+      doneCheck(addBtn, "단어장에 있어요");
       r.in_vocab = true;
       onSaved(res);
     });

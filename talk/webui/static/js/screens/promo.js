@@ -1,6 +1,7 @@
 // 승급전: 준비(시안 5-1)와 결과(5-3 성공, 5-4 아쉬움). 대화 중(5-2)은 chat.js가 그린다.
 import { call } from "../bridge.js";
 import { emptyState, fill, h, icon, loading, toast } from "../dom.js";
+import { countUpAll } from "../motion.js";
 import { chatActive, startPromo } from "./chat.js";
 import { hex } from "./home.js";
 
@@ -121,6 +122,7 @@ export const result = {
         h("h1", { class: "result-title", text: r.passed ? `${r.tier.name} ${r.rank}단이 됐어요!` : "아쉽게 통과하지 못했어요" }),
         h("p", { class: "result-sub" }, sub),
         checks, body, h("div", { class: "result-actions" }, actions)));
+      countUpAll(screen, ".rc-value");
     }).catch((e) => {
       console.error(e);
       fill(screen, emptyState("결과를 불러오지 못했어요", "홈에서 단을 확인해 주세요."));

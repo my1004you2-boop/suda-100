@@ -354,3 +354,44 @@ body.in-chat .toast-area { bottom: 112px; }
 @container main (max-width: 860px) {
   .grid2 { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ===== 움직임 (motion.js와 함께) ===== */
+.nav-badge {
+  margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: var(--r-pill);
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--brand); color: var(--onbrand); font-size: 12px; font-weight: 700;
+}
+.nav-badge.pop { animation: badge-pop .32s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes badge-pop { from { transform: scale(0); } to { transform: scale(1); } }
+
+/* 새 말풍선: 아래에서 살짝 올라오며 나타난다 */
+.msg.enter { animation: msg-in .24s ease-out both; }
+.msg.user.enter { animation-name: msg-in-user; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes msg-in-user { from { opacity: 0; transform: translate(8px, 8px); } to { opacity: 1; transform: none; } }
+
+/* 성공 체크: 체크 표시가 그려진다 */
+.check-ic { width: 16px; height: 16px; margin-right: 6px; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.check-ic path { stroke-dasharray: 22; stroke-dashoffset: 0; }
+.just-done .check-ic path { animation: check-draw .38s ease-out both; }
+.just-done { animation: done-pulse .38s ease-out; }
+.btn.just-done:disabled { opacity: 1; }   /* 끝난 버튼도 흐리지 않게: 체크가 잘 보이도록 */
+@keyframes check-draw { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
+@keyframes done-pulse { 40% { transform: scale(1.05); } }
+
+/* 입력 오류 흔들기 */
+.shake { animation: shake .42s cubic-bezier(.36, .07, .19, .97) both; border-color: var(--error) !important; }
+@keyframes shake {
+  10%, 90% { transform: translateX(-1px); }
+  20%, 80% { transform: translateX(3px); }
+  30%, 50%, 70% { transform: translateX(-6px); }
+  40%, 60% { transform: translateX(6px); }
+}
+
+/* Windows '애니메이션 효과'를 끈 사람에게는 움직임 없이 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important; scroll-behavior: auto !important; }
+  .spinner { animation-duration: 1.6s !important; animation-iteration-count: infinite !important; }
+}

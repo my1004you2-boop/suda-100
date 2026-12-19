@@ -1,6 +1,7 @@
 // 말풍선 하나와 그 아래 카드(교정, 도움말, 번역). 대화 화면과 기록 화면이 같이 쓴다.
 // 영어 문장은 단어마다 <span class="w">로 나눠 그린다: 미니 사전(마우스 올리기)과 단어장 점선 밑줄에 쓴다.
 import { h } from "./dom.js";
+import { doneCheck } from "./motion.js";
 
 // ----- 단어장 표현(점선 밑줄) -----
 let TERM_FORMS = [];   // [[단어, 단어…], …] 긴 것부터
@@ -125,7 +126,8 @@ function correctionCard(c, original, { onSpeak, onSave, saved }) {
     b.addEventListener("click", async () => {
       b.disabled = true;
       const ok = await onSave(extra, c);
-      b.textContent = ok ? "✓ 저장됨" : "+ 이 문장도 저장";
+      if (ok) doneCheck(b, "저장됨");
+      else b.textContent = "+ 이 문장도 저장";
       b.disabled = ok;
     });
     actions.append(b);

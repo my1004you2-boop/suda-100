@@ -3,6 +3,7 @@
 import { call } from "../bridge.js";
 import { fill, h, loading, toast } from "../dom.js";
 import { applyTheme } from "../theme.js";
+import { shake } from "../motion.js";
 
 const THEMES = [
   { id: "light", name: "라이트", sub: "따뜻하고 친근하게" },
@@ -75,6 +76,7 @@ function build(screen, data, params) {
     testBtn.disabled = false;
     keyStatus.className = "status " + (!r.ok ? "err" : r.warning ? "warn" : "ok");
     keyStatus.textContent = (r.ok && !r.warning ? "✓ " : "") + r.message;
+    if (!r.ok) shake(key);   // 키가 틀렸거나 비었으면 입력칸을 흔든다
     if (r.models && r.models.length) {
       const current = model();
       const list = [...new Set([...data.models.map((m) => m.value), ...r.models])];

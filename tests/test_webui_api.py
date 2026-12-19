@@ -568,3 +568,12 @@ def test_dict_ai_failure_says_so_with_retry(make_api):
     assert en["error"] == "AI가 잠시 바빠요." and en["retry"] is True
     ko = api.dict_search("퇴근하다", "ko")
     assert ko["error"] == "AI가 잠시 바빠요." and ko["retry"] is True
+
+
+def test_nav_badges_count_due_vocab(make_api):
+    api = make_api()
+    assert api.nav_badges() == {"vocab": 0}
+    api.vocab_add("lowkey", "은근히")
+    api.vocab_add("no cap", "진짜로")
+    n = api.nav_badges()["vocab"]
+    assert n == sum(x["due"] for x in api.vocab_list()["items"])

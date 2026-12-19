@@ -6,6 +6,7 @@ import { fill, h, icon, toast } from "../dom.js";
 import { hex } from "./home.js";
 import { refreshMarks, renderMessage, setTerms, typingBubble } from "../messages.js";
 import { attachMiniDict } from "../minidict.js";
+import { shake } from "../motion.js";
 
 const ERROR_MS = 5000;
 const HINT = "단어에 마우스를 올리면 뜻이 보여요 · 점선 = 단어장에 있는 표현";
@@ -296,7 +297,7 @@ async function openConversation() {
   st.opening = false;
   if (r.message) {
     st.chat.messages.push(r.message);
-    appendMessage(r.message);
+    appendMessage(r.message, true);
   } else {
     st.openError = r.error || "AI에 연결하지 못했어요.";
   }
@@ -376,6 +377,11 @@ async function send(text = null, viaVoice = false) {
   if (text === null) {
     if (!ui) return;
     text = ui.input.value.trim();
+    if (!text && !st.sending && !st.opening && !st.starting) {   // 빈 칸으로 보내기: 입력창을 흔든다
+      shake(ui.input.closest(".composer") || ui.input);
+      ui.input.focus();
+      return;
+    }
     if (!text || st.sending || st.opening || st.starting) return;
     ui.input.value = "";
     autoGrow();
@@ -401,7 +407,8 @@ async function send(text = null, viaVoice = false) {
   drawControls();
   if (r.messages) {
     st.chat.messages.push(...r.messages);
-    const [userEl] = r.messages.map(appendMessage);
+    const userEl = appendMessage(r.messages[0]);   // 내 말은 이미 보낸 순간 떠올랐다
+    r.messages.slice(1).forEach((m) => appendMessage(m, true));
     if (r.promo) {
       st.chat.promo = r.promo;
       drawPromo();
@@ -508,10 +515,12 @@ async function micUp() {
 }
 
 // ----- 그리기 -----
-function appendMessage(msg) {
+/** enter: 방금 온 말이면 아래에서 살짝 올라오며 나타난다 (화면을 다시 그릴 때는 그냥). */
+function appendMessage(msg, enter = false) {
   if (!ui || !ui.list) return null;
   const el = renderMessage(msg, { onSpeak: st.speech ? speak : null, onSave: saveSentence,
     saved: Boolean(msg.autosaved) });
+  if (enter) el.classList.add("enter");
   const promo = st.chat && st.chat.promo;
   const persona = st.chat && st.chat.persona;
   if (persona && msg.role === "ai") {
@@ -587,7 +596,12 @@ function drawPending() {
   if (!ui || !ui.pending) return;
   fill(ui.pending);
   if (st.pendingText !== null) {
-    ui.pending.append(renderMessage({ role: "user", text: st.pendingText, via_voice: st.pendingVoice }, { pending: true }));
+    const mine = renderMessage({ role: "user", text: st.pendingText, via_voice: st.pendingVoice }, { pending: true });
+    if (!ui.pendingShown) mine.classList.add("enter");   // 보낸 순간 한 번만
+    ui.pendingShown = true;
+    ui.pending.append(mine);
+  } else {
+    ui.pendingShown = false;
   }
   if (st.opening || st.sending) ui.pending.append(typingBubble());
   if (st.openError) {

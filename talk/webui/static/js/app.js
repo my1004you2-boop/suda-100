@@ -41,6 +41,8 @@ const nav = document.getElementById("nav");
 let boot = { speech: false, has_mic: false, needs_onboarding: false };
 let cleanup = null;
 let params = {};
+let badges = { vocab: 0 };   // 사이드바 알림 배지 (단어장 = 오늘 복습할 표현 수)
+let shownBadge = 0;
 
 function go(name, p = {}) {
   params = p;
@@ -62,8 +64,24 @@ function hashParams() {
 
 function drawNav() {
   const name = NAV_OF[current()] || current();
+  const pop = badges.vocab !== shownBadge;   // 숫자가 바뀔 때만 톡 튄다
+  shownBadge = badges.vocab;
   fill(nav, ...NAV.map(([id, label]) => h("a", { href: `#/${id}`, "aria-current": id === name ? "page" : null },
-    label, id === "chat" && chat.chatActive() ? h("span", { class: "nav-dot", title: "대화 중", "aria-label": "대화 중" }) : null)));
+    label, id === "chat" && chat.chatActive() ? h("span", { class: "nav-dot", title: "대화 중", "aria-label": "대화 중" }) : null,
+    id === "vocab" && badges.vocab > 0 ? h("span", { class: "nav-badge" + (pop ? " pop" : ""), text: String(badges.vocab),
+      title: `오늘 복습할 표현 ${badges.vocab}개`, "aria-label": `오늘 복습할 표현 ${badges.vocab}개` }) : null)));
+}
+
+async function refreshBadges() {
+  try {
+    const b = await call("nav_badges");
+    if (b.vocab !== badges.vocab) {
+      badges = b;
+      drawNav();
+    }
+  } catch (e) {
+    console.error(e);
+  }
 }
 
 function route() {
@@ -79,6 +97,7 @@ function route() {
   const ctx = { params: p, speech: boot.speech, hasMic: boot.has_mic, go, refreshNav: drawNav,
     setOnboarded: () => { boot.needs_onboarding = false; } };
   cleanup = SCREENS[name].render(main, ctx) || null;
+  refreshBadges();   // 퀴즈·단어장 추가 뒤 화면을 옮기면 숫자가 따라 바뀐다
 }
 
 async function start() {

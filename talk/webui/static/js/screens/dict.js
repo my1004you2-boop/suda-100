@@ -2,6 +2,7 @@
 // #/dict?q=단어&dir=en|ko 로 바로 찾을 수 있다 (미니 사전의 '사전에서 자세히').
 import { call } from "../bridge.js";
 import { emptyState, fill, h, icon, loading, toast } from "../dom.js";
+import { doneCheck, shake } from "../motion.js";
 import { startChat } from "./chat.js";
 
 const SUB = { en: "영어 단어의 뜻과 발음, 내 대화 속 쓰임을 보여 줘요", ko: "한국어로 찾으면 상황별로 자연스러운 표현을 비교해 드려요" };
@@ -95,7 +96,7 @@ export function render(root, { speech, hasMic, params, go }) {
       const r = await call("vocab_add", text, extra.meaning_ko || "", "manual", extra.context || {}, extra.pos || "",
         extra.stage || null, extra.extra || null);
       if (r.error) { b.disabled = false; return toast(r.error, { error: true }); }
-      b.textContent = "✓ 단어장에 있어요";
+      doneCheck(b, "단어장에 있어요");
       toast(r.created ? `'${text}'을(를) 단어장에 저장했어요` : "이미 단어장에 있는 표현이에요", { ok: true });
     });
     return b;
@@ -205,6 +206,11 @@ export function render(root, { speech, hasMic, params, go }) {
 
   async function search(q) {
     q = (q || "").trim();
+    if (!q && !busy) {   // 빈 칸으로 찾기: 검색창을 흔든다
+      shake(input.closest(".dict-search") || input);
+      input.focus();
+      return;
+    }
     if (!q || busy) return;
     // 한영에서 영어만 쓰거나 영한에서 한글을 쓰면 알아서 방향을 바꾼다
     if (dir === "en" && hasHangul(q)) setDir("ko", { keep: true });

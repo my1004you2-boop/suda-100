@@ -2,6 +2,7 @@
 // 예전 화면의 '또 나온 표현' · '이제 맞게 쓴 표현'은 아래에 그대로 둔다.
 import { call } from "../bridge.js";
 import { emptyState, fill, h, loading } from "../dom.js";
+import { countUpAll } from "../motion.js";
 
 export function reportToggle(current, go) {
   const seg = h("div", { class: "pill-seg", role: "radiogroup", "aria-label": "리포트 종류" });
@@ -33,6 +34,7 @@ export function render(root, { go, params }) {
       h("div", { class: "grid2 report-grid" }, sessionsCard(r), errorsCard(r)),
       h("div", { class: "grid2 report-grid" }, correctedCard(r), aiCard(r)),
       extraSections(r));
+    countUpAll(body, ".kpi-num");   // 대화 시간·문장 수 등이 0부터 착착 올라간다
   }
 
   function head(r) {
