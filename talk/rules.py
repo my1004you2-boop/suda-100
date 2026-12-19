@@ -91,3 +91,7 @@ AUTOSAVE_TOAST_SECONDS = 8
 DICT_TIMEOUT_SECONDS = 6       # Free Dictionary API 응답 대기
 DICT_CACHE_MAX = 2000          # 캐시에 남길 최대 항목 수 (오래된 것부터 지운다)
 DICT_RECENT_MAX = 8            # 사전 '최근 검색' 개수
+
+# ── 대화 이어서 하기 ─────────────────────────────────────────────
+RESUME_MAX_DAYS = 7            # 끝내지 않고 앱을 끈 대화를 이만큼 지난 날까지 '이어서 하기'로 물어본다
+RESUME_PRIOR_MAX = 40          # 다른 날 대화를 이어 갈 때 AI에게 다시 보여 줄 지난 말 수 (최근 것부터)

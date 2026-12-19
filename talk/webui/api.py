@@ -131,6 +131,9 @@ class Api:
         self._promo_pending: dict | None = None  # 준비 화면에서 보여 준 표현 후보 (시작할 때 그대로 쓴다)
         self._promo_result: dict | None = None   # 마지막 승급전 결과 (결과 화면용)
         self._just_saved: str | None = None       # 방금 저장한 커스텀 페르소나 (목록에 '방금 저장')
+        self._first_boot = True                   # 앱을 켠 뒤 첫 화면에만 오프닝을 보여 준다 (새로 고침 제외)
+        self._dropping: set[str] = set()          # '새로 시작'으로 마무리 중인 남은 대화
+        self._background = lambda job: threading.Thread(target=job, daemon=True).start()   # 테스트에선 바로 실행
 
     # ----- 준비 -----
     def _setup_speech(self) -> None:
@@ -164,8 +167,10 @@ class Api:
         if not s.run_startup or not s.settings.api_key:
             return
         active = self._conv.session.id if self._conv else None
+        pending = self._pending_session()
         try:
-            built = run_startup(self._llm.get(), s.store, s.settings, active, self._today())
+            built = run_startup(self._llm.get(), s.store, s.settings, active, self._today(),
+                                keep_id=pending.id if pending else None)
         except Exception:
             traceback.print_exc()
             return
@@ -176,8 +181,11 @@ class Api:
     # ----- 공통 -----
     def boot(self) -> dict:
         s = self._services.settings
-        try:   # 앱이 꺼져서 저장할지 묻지 못한 임시 커스텀 페르소나 정리
+        try:   # 앱이 꺼져서 저장할지 묻지 못한 임시 커스텀 페르소나 정리 (이어서 할 수 있는 대화의 것은 남긴다)
             active = self._conv.persona.get("id") if self._conv and self._conv.persona else None
+            pending = None if active else self._pending_session()
+            if pending and pending.persona:
+                active = pending.persona.get("id")
             personas.drop_unsaved(self._services.store, keep_id=active)
         except Exception:
             traceback.print_exc()
@@ -185,9 +193,102 @@ class Api:
             vocab.migrate_memory(self._services.store, load_memory(self._services.store), self._now())
         except Exception:
             traceback.print_exc()
+        needs_onboarding = load_profile(self._services.store) is None
+        first, self._first_boot = self._first_boot, False
         return {"app_name": APP_NAME, "theme": s.theme, "speech": self._services.speech_enabled,
                 "has_mic": self._has_mic, "chat_active": self._conv is not None,
-                "needs_onboarding": load_profile(self._services.store) is None}
+                "needs_onboarding": needs_onboarding, "opening": first and not needs_onboarding}
+
+    # ----- 오프닝 · 이어서 하기 -----
+    def _pending_session(self):
+        """끝내지 않고 앱을 끈 대화 중 '이어서 할지' 물어볼 것 (가장 최근 하나). 승급전과 오래된 대화는 빼고."""
+        active = self._conv.session.id if self._conv else None
+        oldest = (self._today() - timedelta(days=rules.RESUME_MAX_DAYS)).isoformat()
+        for s in reversed(self._services.store.unfinished_sessions()):
+            if s.id == active or s.id in self._dropping or s.date < oldest:
+                continue
+            if s.promo or s.topic.startswith("승급전 · ") or not any(m.role == "user" for m in s.messages):
+                continue
+            return s
+        return None
+
+    def _pending_view(self, s) -> dict:
+        label = (s.persona or {}).get("name") or mode_label(s.mode)
+        last = next((m.text for m in reversed(s.messages) if m.role == "ai"), "")
+        return {"id": s.id, "date": s.date, "date_label": short_date(s.date), "today": s.date == self._today().isoformat(),
+                "mode_label": label, "topic": s.topic, "turns": sum(m.role == "user" for m in s.messages),
+                "minutes": s.seconds // 60, "last": last[:140]}
+
+    def opening_info(self) -> dict:
+        """오프닝 화면: 이름과 이어서 할 수 있는 대화."""
+        profile = load_profile(self._services.store)
+        pending = self._pending_session()
+        return {"name": profile.name if profile else "", "pending": self._pending_view(pending) if pending else None}
+
+    def resume_info(self) -> dict:
+        pending = None if self._conv else self._pending_session()
+        return {"pending": self._pending_view(pending) if pending else None}
+
+    def resume_chat(self) -> dict:
+        """남겨 둔 대화를 이어서 한다. 같은 날이면 그 대화에 그대로, 다른 날이면 오늘 새 대화로 이어 간다
+        (하루 대화 시간이 그날에 쌓이도록). 이전 대화는 리포트로 마무리하고, 지난 말은 AI와 화면에 보여 준다."""
+        if not self._services.settings.api_key:
+            return {"need_key": True, "error": NO_KEY}
+        store = self._services.store
+        old = None
+        with self._lock:
+            if self._conv is not None:
+                return {"chat": self._chat_info()}
+            s = self._pending_session()
+            if s is None:
+                return {"error": "이어서 할 대화가 없어요. 새로 시작해 볼까요?"}
+            same_day = s.date == self._today().isoformat()
+            prior = [] if same_day else s.messages[-rules.RESUME_PRIOR_MAX:]
+            if s.persona:
+                conv = self._persona_conv(personas.get(store, s.persona["id"]) or s.persona, prior=prior)
+            else:
+                r = self._rank_load()["rank"]
+                stage = rank.stage_of(r)
+                profile = load_profile(store)
+                conv = Conversation(self._llm.get(), store, get_plan(store, self._today()), s.mode, load_memory(store),
+                                    level=rank.level_of(r), profile=asdict(profile) if profile else None,
+                                    practice=s.practice or None, stage=stage, mix=rules.STAGE_MIX[stage], prior=prior)
+            if same_day:
+                conv.session = s
+            else:
+                conv.session.topic, conv.session.continued_from = s.topic, s.id
+                conv.prior_date = s.date
+                old = s
+            self._conv = conv
+        if old is not None:
+            self._finalize_later(old)
+        return {"chat": self._chat_info()}
+
+    def drop_pending(self) -> dict:
+        """'새로 시작': 남겨 둔 대화는 지금까지 한 만큼 리포트로 마무리한다 (뒤에서)."""
+        s = self._pending_session()
+        if s is not None:
+            self._finalize_later(s)
+        return {"ok": True}
+
+    def _finalize_later(self, session) -> None:
+        if session.id in self._dropping:
+            return
+        self._dropping.add(session.id)
+
+        def job():
+            try:
+                finalize_session(self._llm.get(), self._services.store, session)
+                self._rank_refresh()
+            except Exception:
+                traceback.print_exc()   # 다음에 앱을 켤 때 다시 정리한다
+            finally:
+                self._dropping.discard(session.id)
+
+        if self._services.settings.api_key:
+            self._background(job)
+        else:
+            self._dropping.discard(session.id)
 
     # ----- 홈 -----
     def home(self) -> dict:
@@ -402,6 +503,8 @@ class Api:
             return {"error": "지금은 승급전 단이 아니에요."}
         if info["tries_left"] <= 0:
             return {"error": "오늘 승급전 기회를 다 썼어요. 내일 다시 도전해요."}
+        if self._conv is None:
+            self.drop_pending()
         with self._lock:
             if self._conv is not None:
                 return {"error": "진행 중인 대화를 먼저 끝내 주세요.", "chat_active": True}
@@ -534,14 +637,14 @@ class Api:
                 "max_traits": personas.MAX_TRAITS, "initials": personas.initials(values["name"]),
                 "chat_active": self._conv is not None}
 
-    def _persona_conv(self, persona: dict) -> Conversation:
+    def _persona_conv(self, persona: dict, prior: list | None = None) -> Conversation:
         store = self._services.store
         r = self._rank_load()["rank"]
         stage = rank.stage_of(r)
         profile = load_profile(store)
         return Conversation(self._llm.get(), store, get_plan(store, self._today()), "custom", load_memory(store),
                             level=rank.level_of(r), profile=asdict(profile) if profile else None, stage=stage,
-                            mix=rules.STAGE_MIX[stage], persona=persona)
+                            mix=rules.STAGE_MIX[stage], persona=persona, prior=prior)
 
     def persona_preview(self, values: dict) -> dict:
         """미리보기 · AI의 첫마디. 저장하지 않는다."""
@@ -563,6 +666,8 @@ class Api:
         if not self._services.settings.api_key:
             return {"need_key": True, "error": NO_KEY}
         store = self._services.store
+        if self._conv is None:
+            self.drop_pending()
         with self._lock:
             if self._conv is not None:
                 return {"error": "진행 중인 대화를 먼저 끝내 주세요.", "chat_active": True}
@@ -629,6 +734,9 @@ class Api:
             return None
         info = {"mode": conv.mode, "mode_label": mode_label(conv.mode), "topic": conv.session.topic,
                 "messages": _messages(conv.session)}
+        if conv.prior:   # 다른 날 남겨 둔 대화를 이어 가는 중: 지난 말을 위에 흐리게 보여 준다
+            info["prior"] = [m.to_dict() for m in conv.prior]
+            info["prior_date"] = short_date(conv.prior_date or conv.session.date)
         if conv.persona:
             p = personas.get(self._services.store, conv.persona["id"]) or conv.persona
             info["mode_label"] = p["name"]
@@ -644,6 +752,8 @@ class Api:
             return {"need_key": True, "error": NO_KEY}
         if mode not in MODE_LABELS:
             mode = "daily"
+        if self._conv is None:
+            self.drop_pending()   # 이어서 하지 않고 새로 시작: 남겨 둔 대화는 리포트로 마무리
         with self._lock:
             if self._conv is None:
                 store = self._services.store

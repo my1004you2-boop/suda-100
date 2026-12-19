@@ -55,7 +55,8 @@ class Conversation:
     def __init__(self, llm: LLM, store: Store, plan: DayPlan, mode: str, memory: dict, now=datetime.now,
                  level: float = 1.0, profile: dict | None = None, practice: list[str] | None = None,
                  stage: str | None = None, mix: dict | None = None, mission: dict | None = None,
-                 persona: dict | None = None):
+                 persona: dict | None = None, prior: list[Message] | None = None):
+        """prior: 다른 날 남겨 둔 대화를 이어 갈 때의 지난 말 (AI에게 보여 주기만 하고 이 세션에는 저장하지 않는다)."""
         self.level = level
         self.stage, self.mix = stage, mix
         self.mission = mission   # 승급전: {title, role_en, expressions}
@@ -73,6 +74,8 @@ class Conversation:
             persona=dict(persona) if persona else None,
             seconds=0, model=getattr(llm, "model", ""), prompt_version=PROMPT_VERSION,
         )
+        self.prior = list(prior or [])
+        self.prior_date: str | None = None   # 지난 말을 한 날 (화면 표시용)
         self.discarded = False
         self._lock = threading.Lock()
 
@@ -94,7 +97,7 @@ class Conversation:
 
     def _history(self) -> list[tuple[str, str]]:
         out = []
-        for m in self.session.messages:
+        for m in self.prior + self.session.messages:
             text = m.text + (VOICE_HINT if m.via_voice else "")
             out.append(("model" if m.role == "ai" else "user", text))
         return out
@@ -108,12 +111,18 @@ class Conversation:
 
     def first_line(self) -> tuple[str, str | None]:
         """AI의 첫마디(영어, 한국어 번역)를 만든다. 대화에는 넣지 않는다 (커스텀 미리보기에도 쓴다)."""
-        if self.mission or self.persona:   # 승급전·커스텀은 역할대로 먼저 말을 건다
+        history = []
+        if self.prior:   # 이어서 하기: 지난 대화를 보여 주고, 다시 온 사람을 맞으며 하던 이야기로 돌아간다
+            system = self._system() + "\n\nThe learner has come back to continue the conversation above after a " \
+                "break. Welcome them back in one short line and pick up right where you left off (stay in " \
+                "character if you have a role). reply_ko = its natural Korean translation."
+            history = self._history() + [("user", "[I'm back. Let's continue.]")]
+        elif self.mission or self.persona:   # 승급전·커스텀은 역할대로 먼저 말을 건다
             system = self._system() + "\n\nStart the scene now, in character, with your first line (reply, and " \
                 "reply_ko = its natural Korean translation)."
         else:
             system = self._system() + "\n\n" + opening_instruction(self._absence_days(), self.plan.style)
-        data = self.llm.generate_json(system, [], OPENING_SCHEMA)
+        data = self.llm.generate_json(system, history, OPENING_SCHEMA)
         text = data.get("reply")
         if not isinstance(text, str) or not text.strip():
             raise LLMError(BROKEN_MSG)

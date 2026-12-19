@@ -95,6 +95,7 @@ class Session(_Json):
     practice: list[str] = field(default_factory=list)   # 단어장·사전에서 고른 연습 표현 (없으면 [])
     persona: dict | None = None   # 커스텀 페르소나 대화면 그때의 페르소나 사본 (페르소나를 지워도 남는다)
     promo: dict | None = None   # 승급전이면 결과 {rank, mission, expressions, used, corrections, result}
+    continued_from: str | None = None   # 다른 날 남겨 둔 대화를 이어서 하면 그 대화의 id (지난 말은 그 파일에 있다)
 
     @classmethod
     def from_dict(cls, d: dict) -> "Session":
