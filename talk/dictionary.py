@@ -4,6 +4,7 @@ Free Dictionary(https://dictionaryapi.dev)에는 찾는 영어 단어만 보낸�
 """
 
 import json
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -29,8 +30,9 @@ EXPLAIN_SCHEMA = {
         "meaning_ko": {"type": "STRING"},
         "context_ko": {"type": "STRING"},
         "stage": {"type": "STRING", "enum": ["colloquial", "slang", "idiom"], "nullable": True},
+        "phrase": {"type": "STRING"},
     },
-    "required": ["lemma", "pos", "meaning_ko", "context_ko"],
+    "required": ["lemma", "pos", "meaning_ko", "context_ko", "phrase"],
 }
 
 EXPLAIN_PROMPT = (
@@ -38,7 +40,12 @@ EXPLAIN_PROMPT = (
     "in a conversation. Return JSON: lemma = dictionary form (e.g. went → go; keep phrases as phrases), "
     "pos = part of speech in English (noun, verb, adjective, adverb, phrase, phrasal verb, idiom, ...), "
     "meaning_ko = the most common Korean meaning in a few words, context_ko = one short Korean sentence "
-    "explaining what it means IN THIS SENTENCE, stage = colloquial, slang or idiom if it is one, else null."
+    "explaining what it means IN THIS SENTENCE, stage = colloquial, slang or idiom if it is one, else null.\n"
+    "phrase: if the hovered single word is part of a multi-word expression that works as one unit IN THIS "
+    "SENTENCE (e.g. have to, going to, look forward to, a lot of, as well as, figure out, give up, by the way), "
+    "copy that whole expression exactly as it appears in the sentence (same words, same order) and make lemma, "
+    "pos, meaning_ko and context_ko describe the whole expression (lemma = its dictionary form: had to → have to). "
+    "Otherwise phrase = \"\" (empty). Do not make up phrases from words that merely sit next to each other."
 )
 
 _SCOPE = {"type": "STRING", "enum": ["ok", "caution", "avoid"]}
@@ -148,7 +155,7 @@ class Dictionary:
     def explain(self, llm: LLM | None, text: str, sentence: str) -> dict | None:
         k = _key(text) + "||" + " ".join((sentence or "").split())
         c = self._cache()["ctx"]
-        if k in c:
+        if k in c and ("phrase" in c[k] or " " in text or llm is None):   # 묶음 표현을 보기 전 캐시는 다시 묻는다
             return c[k]
         if llm is None:
             return None
@@ -156,10 +163,11 @@ class Dictionary:
             data = llm.generate_json(EXPLAIN_PROMPT, [("user", f"Word: {text}\nSentence: {sentence}")],
                                      EXPLAIN_SCHEMA)
         except LLMError:
-            return None
+            return c.get(k)
         out = {"lemma": str(data.get("lemma") or text), "pos": str(data.get("pos") or ""),
                "meaning_ko": str(data.get("meaning_ko") or ""), "context_ko": str(data.get("context_ko") or ""),
-               "stage": data.get("stage") if data.get("stage") in ("colloquial", "slang", "idiom") else None}
+               "stage": data.get("stage") if data.get("stage") in ("colloquial", "slang", "idiom") else None,
+               "phrase": phrase_in(str(data.get("phrase") or ""), text, sentence)}
         self._put("ctx", k, out)
         return out
 
@@ -240,6 +248,9 @@ class Dictionary:
         """화면용 한 덩어리. 구(여러 단어)는 Free Dictionary가 거의 없어서 Gemini 설명만 쓴다."""
         text = " ".join((text or "").split()).strip(" .,!?;:\"'")
         ctx = self.explain(llm, text, sentence)
+        phrase = (ctx or {}).get("phrase") or ""
+        if phrase:   # have to처럼 묶어서 봐야 하는 표현이면 단어 대신 표현 전체를 보여 준다
+            text = phrase
         lemma = (ctx or {}).get("lemma") or text
         entry = self.free(lemma) if len(lemma.split()) == 1 else None
         if entry is None and lemma.lower() != text.lower() and len(text.split()) == 1:
@@ -256,7 +267,22 @@ class Dictionary:
             "stage": (ctx or {}).get("stage"),
             "definitions": (entry or {}).get("meanings", [])[:3],
             "found": bool(ctx or entry),
+            "phrase": phrase,
         }
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower().replace("\u2019", "'"))
+
+
+def phrase_in(phrase: str, word: str, sentence: str) -> str:
+    """AI가 준 묶음 표현을 믿을 수 있을 때만 돌려준다: 두 단어 이상, 고른 단어를 품고, 문장에 그대로 있을 것."""
+    p, w, sent = _tokens(phrase), _tokens(word), _tokens(sentence)
+    if len(p) < 2 or len(w) != 1 or w[0] not in p:
+        return ""
+    if not any(sent[i:i + len(p)] == p for i in range(len(sent) - len(p) + 1)):
+        return ""
+    return " ".join(phrase.split()).strip(" .,!?;:\"'")
 
 
 def _clean_entry(raw: dict, text: str) -> dict:

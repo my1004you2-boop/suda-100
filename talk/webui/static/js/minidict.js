@@ -1,4 +1,5 @@
 // 미니 사전: 단어에 마우스를 올리거나(0.35초) 길게 누르면 뜻 카드가 뜬다. 여러 단어를 드래그하면 구로 찾는다.
+// have to처럼 묶어서 봐야 하는 표현의 한 단어면 AI가 표현 전체(phrase)를 알려 주고, 그 단어들을 함께 표시한다.
 // 키보드: 영어 문장에 초점을 두고 ←/→로 단어를 고르고 Enter로 연다. Esc로 닫는다.
 import { call } from "./bridge.js";
 import { h, fill, icon } from "./dom.js";
@@ -78,13 +79,33 @@ export function attachMiniDict(root, { onSpeak = null, onSaved = () => {}, go = 
       if (!r.error) cache.set(key, r);
     }
     if (mine !== reqId || !card) return;
+    if (r.phrase && el) markPhrase(r.phrase, el);
     drawCard(r, text, sentence);
     place(rect);
   }
 
+  // 문장에서 고른 단어를 품은 표현의 단어들을 모두 켠다 (have + to)
+  function markPhrase(phrase, el) {
+    const host = el.closest(".en-text");
+    if (!host) return;
+    const norm = (t) => t.toLowerCase().replace(/\u2019/g, "'").replace(/[^a-z0-9']/g, "");
+    const want = phrase.split(/\s+/).map(norm).filter(Boolean);
+    const ws = [...host.querySelectorAll(".w")];
+    const at = ws.indexOf(el);
+    for (let start = Math.max(0, at - want.length + 1); start <= at; start += 1) {
+      const part = ws.slice(start, start + want.length);
+      if (part.length === want.length && part.every((w, j) => norm(w.textContent) === want[j])) {
+        part.forEach((w) => w.classList.add("active"));
+        return;
+      }
+    }
+  }
+
   function drawCard(r, text, sentence) {
-    const multi = text.includes(" ");
-    const save = multi ? text : (r.lemma || text);
+    const phrase = r.phrase || "";
+    const multi = text.includes(" ") || Boolean(phrase);
+    const save = phrase ? (r.lemma || phrase) : multi ? text : (r.lemma || text);
+    const shown = r.text || text;
     const head = h("div", { class: "md-head" },
       h("span", { class: "md-word", text: r.text || text }),
       h("span", { class: "md-meta", text: [r.pos_ko, r.ipa].filter(Boolean).join(" · ") }),
@@ -109,7 +130,7 @@ export function attachMiniDict(root, { onSpeak = null, onSaved = () => {}, go = 
       r.in_vocab = true;
       onSaved(res);
     });
-    const lemmaNote = !multi && r.lemma && r.lemma.toLowerCase() !== text.toLowerCase()
+    const lemmaNote = (phrase || !multi) && r.lemma && r.lemma.toLowerCase() !== shown.toLowerCase()
       ? h("div", { class: "md-lemma", text: `기본형 ${r.lemma}` }) : null;
     fill(card, head, lemmaNote,
       r.meaning_ko ? h("div", { class: "md-meaning", text: r.meaning_ko }) : null,
@@ -117,7 +138,8 @@ export function attachMiniDict(root, { onSpeak = null, onSaved = () => {}, go = 
       !r.meaning_ko && r.definitions?.length ? h("div", { class: "md-def en", text: r.definitions[0].definition }) : null,
       h("div", { class: "md-actions" }, addBtn,
         h("button", { class: "link-btn", text: "사전에서 자세히 →", onclick: () => { close(); go("dict", { q: save }); } })),
-      h("div", { class: "md-hint", text: multi ? "구 전체를 단어장에 저장해요" : "여러 단어를 드래그하면 구문으로 저장할 수 있어요" }));
+      h("div", { class: "md-hint", text: phrase ? "함께 쓰는 표현이라 한 덩어리로 보여 줘요"
+        : multi ? "구 전체를 단어장에 저장해요" : "여러 단어를 드래그하면 구문으로 저장할 수 있어요" }));
   }
 
   function scheduleClose() {
@@ -130,7 +152,7 @@ export function attachMiniDict(root, { onSpeak = null, onSaved = () => {}, go = 
     const w = e.target.closest?.(".w");
     if (!w || e.pointerType === "touch" || !root.contains(w)) return;
     clearTimeout(closeJob);
-    if (w === anchorEl) return;
+    if (w === anchorEl || (card && w.classList.contains("active"))) return;   // 같은 표현 안에서 옮겨 다닐 때
     clearTimeout(hoverJob);
     hoverJob = setTimeout(() => {
       if (!window.getSelection().isCollapsed) return;   // 드래그 중이면 단어 카드를 띄우지 않는다

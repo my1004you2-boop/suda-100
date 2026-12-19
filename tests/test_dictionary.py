@@ -88,3 +88,43 @@ def test_recent_searches(tmp_path):
     for i in range(20):
         d.add_recent(f"w{i}", "ko")
     assert len(d.recent()) == 8
+
+
+def test_hover_word_in_phrase_shows_whole_phrase(tmp_path):
+    d = Dictionary(Store(tmp_path), fetch=lambda w: 1 / 0)
+    ctx = {"lemma": "have to", "pos": "phrase", "meaning_ko": "~해야 한다", "context_ko": "가야 한다는 뜻",
+           "stage": None, "phrase": "had to"}
+    out = d.lookup(FakeLLM([ctx]), "to", "I had to go home early.")
+    assert out["phrase"] == "had to" and out["text"] == "had to" and out["lemma"] == "have to"
+    assert out["definitions"] == []   # 구는 Free Dictionary를 부르지 않는다
+
+
+def test_phrase_must_be_in_sentence_and_contain_word(tmp_path):
+    from talk.dictionary import phrase_in
+    assert phrase_in("have to", "have", "You have to try it.") == "have to"
+    assert phrase_in("Look forward to", "forward", "I look forward to it!") == "Look forward to"
+    assert phrase_in("have to", "go", "You have to go.") == ""        # 고른 단어가 없음
+    assert phrase_in("got to", "got", "You have to go.") == ""         # 문장에 없음
+    assert phrase_in("have", "have", "I have it.") == ""              # 한 단어
+    d = Dictionary(Store(tmp_path), fetch=lambda w: None)
+    out = d.lookup(FakeLLM([{**CTX, "phrase": "made up words"}]), "went", "I went there.")
+    assert out["phrase"] == "" and out["text"] == "went"
+
+
+def test_old_cache_without_phrase_is_asked_again(tmp_path):
+    store = Store(tmp_path)
+    Dictionary(store, fetch=lambda w: None).lookup(FakeLLM([CTX]), "have", "You have to go.")
+    cache = store.load_json("dict_cache.json", {})
+    for v in cache["ctx"].values():
+        v.pop("phrase")
+    store.save_json("dict_cache.json", cache)
+    ctx = {**CTX, "lemma": "have to", "phrase": "have to"}
+    out = Dictionary(store, fetch=lambda w: None).lookup(FakeLLM([ctx]), "have", "You have to go.")
+    assert out["phrase"] == "have to"
+    # AI가 안 되면 옛 캐시라도 쓴다
+    cache = store.load_json("dict_cache.json", {})
+    for v in cache["ctx"].values():
+        v.pop("phrase")
+    store.save_json("dict_cache.json", cache)
+    out = Dictionary(store, fetch=lambda w: None).lookup(FakeLLM([LLMError("x")]), "have", "You have to go.")
+    assert out["meaning_ko"] == "가다" and out["phrase"] == ""
