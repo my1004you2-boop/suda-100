@@ -1,5 +1,6 @@
 """수다백단 앱 창(pywebview). 화면은 static/의 HTML·CSS·JS, 일은 Api(talk/webui/api.py)가 한다."""
 
+import socket
 import threading
 from pathlib import Path
 
@@ -53,6 +54,14 @@ def icon_ok(path: Path) -> bool:
     return True
 
 
+def free_port() -> int:
+    """화면용 내부 웹 서버 번호. pywebview는 1023~65535에서 아무 번호나 고르는데, 그중 1719·5060·6667 같은 번호는
+    Edge(Chromium)가 보안상 막아서 화면이 안 열린다. 운영체제가 주는 임시 번호(Windows 49152~)는 막힌 번호가 없다."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
 def set_app_id() -> None:
     try:
         import ctypes
@@ -92,4 +101,4 @@ def run() -> None:
             threading.Thread(target=api._startup_jobs, daemon=True).start()
 
     window.events.loaded += on_loaded
-    webview.start(gui="edgechromium", http_server=True, icon=str(ICON) if icon_ok(ICON) else None)
+    webview.start(gui="edgechromium", http_server=True, http_port=free_port(), icon=str(ICON) if icon_ok(ICON) else None)
