@@ -66,13 +66,15 @@ h1, h2, h3, p { margin: 0; }
   background: var(--brand);
 }
 
-.main { flex: 1; min-width: 0; overflow-y: auto; }
+/* 내용 영역의 너비로 배치를 바꾼다 (@container main): 사이드바가 있든 없든 실제 남는 폭 기준 */
+.main { flex: 1; min-width: 0; overflow-y: auto; container: main / inline-size; }
 
 /* 첫 실행 화면처럼 사이드바 없이 가운데에 */
 .shell.bare .sidebar { display: none; }
 .screen.center { margin: 0 auto; max-width: 920px; }
-.screen { padding: 32px 32px 40px; max-width: 1180px; }
-.screen.fill { display: flex; flex-direction: column; height: 100vh; max-width: none; padding-bottom: 20px; }
+/* 창이 넓으면 내용을 가운데로 모은다 */
+.screen { padding: 32px 32px 40px; max-width: 1240px; margin-inline: auto; }
+.screen.fill { display: flex; flex-direction: column; height: 100vh; padding-bottom: 20px; }
 
 .screen-head { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 12px 16px; margin-bottom: 20px; }
 /* 제목 칸은 220px보다 좁아지지 않는다: 옆 요소(안내 글·전환 버튼)가 다음 줄로 내려간다 */
@@ -347,3 +349,8 @@ body.in-chat .toast-area { bottom: 112px; }
 
 /* 글줄 안이 아닌 작은 링크도 누르는 자리는 44px */
 .hit { display: inline-flex; align-items: center; min-height: var(--touch); }
+
+/* ----- 내용 영역 너비에 맞춘 배치 ----- */
+@container main (max-width: 860px) {
+  .grid2 { grid-template-columns: minmax(0, 1fr); }
+}

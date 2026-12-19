@@ -734,3 +734,26 @@ a.box-line:hover { text-decoration: underline; }
 }
 .home-tip { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border: 2px solid var(--primary);
   border-radius: var(--r-card-sm); background: var(--surface); margin-bottom: 20px; }
+
+/* ===== 내용 영역 너비에 맞춘 배치 (창 크기를 바꿀 때) =====
+   1280px 창(내용 약 1060px)이 시안 크기. 그보다 좁아지면 나란한 카드를 위아래로 쌓는다. */
+@container main (max-width: 940px) {
+  .home-top, .home-bottom, .promo-grid, .rules-grid { grid-template-columns: minmax(0, 1fr); }
+  .persona-layout { grid-template-columns: minmax(0, 1fr); }
+  .persona-side { position: static; }
+  .tier-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@container main (max-width: 860px) {
+  .stage-strip, .decay-strip { grid-template-columns: minmax(0, 1fr); }
+  .dict-layout, .v-layout { grid-template-columns: minmax(0, 1fr); }
+  .f-toggle { display: inline-flex; margin-bottom: 12px; }
+  .f-panel { display: none; }
+  .f-panel.open { display: block; }
+  .history { grid-template-columns: 240px minmax(0, 1fr); }
+  .stage-cards { grid-template-columns: minmax(0, 1fr); }
+}
+@container main (max-width: 760px) {
+  .kpis.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .persona-row { grid-template-columns: minmax(0, 1fr); }
+  .promo-meters, .result-checks { grid-template-columns: minmax(0, 1fr); }
+}
