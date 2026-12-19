@@ -14,7 +14,7 @@ function build(screen, data, onboarding, setOnboarded) {
   const state = { level: v.level, goals: [...v.goals], goal: data.daily_goal_min };
 
   const name = h("input", { class: "input", maxlength: "40", "aria-label": "이름 (AI가 부를 이름)",
-    placeholder: "예: 도연" });
+    placeholder: "예: 홍길동" });
   name.value = v.name;
   const interests = h("input", { class: "input", maxlength: "200", "aria-label": "관심 주제",
     placeholder: "예: 과학 기술, 요리, 여행" });
