@@ -757,3 +757,23 @@ a.box-line:hover { text-decoration: underline; }
   .persona-row { grid-template-columns: minmax(0, 1fr); }
   .promo-meters, .result-checks { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ===== 지난 대화 이어서 하기 · 오프닝 ===== */
+.resume-card {
+  text-align: left; padding: 18px 20px; border-radius: var(--r-card-sm);
+  background: var(--surface); border: 1.5px solid var(--border);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.resume-eyebrow { font-size: 13px; font-weight: 700; color: var(--brandtext); }
+.resume-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 16px; }
+.resume-topic { color: var(--text2); font-size: 14px; }
+.resume-last { color: var(--text2); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.resume-meta { color: var(--sub); font-size: 13px; }
+.resume-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.resume-host:not(:empty) { margin: 8px 0 14px; }
+.welcome .resume-card { margin: 0 0 20px; }
+.welcome .lead.short { margin: 24px 0; }
+
+.prior-label { align-self: center; font-size: 12px; color: var(--sub); padding: 2px 10px; border-radius: var(--r-pill); background: var(--surface2); }
+.prior-label.now { margin-top: 4px; }
+.msg.prior { opacity: .72; }

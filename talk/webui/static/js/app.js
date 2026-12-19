@@ -9,6 +9,7 @@ import * as weekly from "./screens/weekly.js";
 import * as history from "./screens/history.js";
 import * as settings from "./screens/settings.js";
 import * as welcome from "./screens/welcome.js";
+import * as opening from "./screens/opening.js";
 import * as profile from "./screens/profile.js";
 import * as vocab from "./screens/vocab.js";
 import * as quiz from "./screens/quiz.js";
@@ -23,16 +24,16 @@ const NAV = [
 ];
 
 const SCREENS = {
-  home, chat, daily, weekly, history, settings, welcome, profile, vocab, quiz, dict, rank, persona,
+  home, chat, daily, weekly, history, settings, welcome, opening, profile, vocab, quiz, dict, rank, persona,
   promo: promo.prep, promo_result: promo.result,
 };
 
 // 프로필이 없으면(첫 실행) 홈·대화 대신 환영 화면을 보여 준다
 const NEEDS_PROFILE = ["home", "chat"];
 // 사이드바 없이 가운데에 보여 주는 화면
-const isBare = (name, p) => name === "welcome" || (name === "profile" && Boolean(p.onboarding));
+const isBare = (name, p) => name === "welcome" || name === "opening" || (name === "profile" && Boolean(p.onboarding));
 // 사이드바에서 어떤 메뉴를 켤지 (메뉴에 없는 화면)
-const NAV_OF = { profile: "settings", welcome: "home", quiz: "vocab", rank: "home", promo: "home", promo_result: "home", persona: "chat" };
+const NAV_OF = { profile: "settings", welcome: "home", opening: "home", quiz: "vocab", rank: "home", promo: "home", promo_result: "home", persona: "chat" };
 
 const main = document.getElementById("main");
 const shell = document.querySelector(".shell");
@@ -87,6 +88,8 @@ async function start() {
   requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("booting")));
   chat.initChat({ speech: boot.speech, hasMic: boot.has_mic, onActive: drawNav, go });
   await chat.resumeIfActive();
+  // 앱을 켤 때(바탕화면 아이콘 등)는 늘 오프닝 화면부터. 새로 고침·미리보기 스크린샷은 그대로
+  if (boot.opening && !q.has("preview")) window.history.replaceState(null, "", "#/opening");
   window.addEventListener("hashchange", route);
   route();
   onEvent((e) => {

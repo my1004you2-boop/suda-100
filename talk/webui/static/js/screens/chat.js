@@ -56,12 +56,19 @@ export async function resumeIfActive() {
  * 대화 시작. firstText가 있으면 AI 첫 마디 없이 그 문장을 바로 보낸다.
  * practice: 단어장·사전에서 고른 연습 표현 (대화에 녹여 준다)
  */
-export async function startChat(mode, { firstText = null, viaVoice = false, practice = null } = {}) {
+export async function startChat(mode, { firstText = null, viaVoice = false, practice = null, ask = true } = {}) {
   if (st.chat) {
     if (practice) toast("진행 중인 대화가 있어요. 대화를 끝낸 뒤 다시 눌러 주세요");
     return goTo("chat");
   }
   if (st.starting) return;
+  if (ask && !firstText && !practice) {   // 홈의 시작 버튼: 끝내지 않은 지난 대화가 있으면 대화 화면에서 먼저 묻는다
+    const info = await call("resume_info");
+    if (info.pending) {
+      toast("끝내지 않은 지난 대화가 있어요. 이어서 할지 골라 주세요");
+      return goTo("chat");
+    }
+  }
   st.starting = true;
   drawControls();
   let r;
@@ -82,6 +89,57 @@ export async function startChat(mode, { firstText = null, viaVoice = false, prac
   goTo("chat");
   if (firstText) send(firstText, viaVoice);
   else if (!st.chat.messages.length) openConversation();
+}
+
+/** 끝내지 않고 앱을 끈 지난 대화를 이어서 한다. */
+export async function resumeChat() {
+  if (st.chat) return goTo("chat");
+  if (st.starting) return;
+  st.starting = true;
+  let r;
+  try {
+    r = await call("resume_chat");
+  } finally {
+    st.starting = false;
+  }
+  if (r.need_key) {
+    toast(r.error || "Gemini API 키를 먼저 넣어 주세요", { error: true });
+    return goTo("settings", { needKey: true });
+  }
+  if (r.error) {
+    toast(r.error, { error: true });
+    return goTo("chat");
+  }
+  st.chat = r.chat;
+  st.openError = null;
+  startTimer();
+  onActiveChange(true);
+  goTo("chat");
+  if (!st.chat.messages.length) openConversation();   // 다른 날 대화: AI가 반갑게 이어서 말을 건다
+}
+
+/**
+ * 지난 대화 카드: [이어서 하기] [새로 시작]. 오프닝 화면과 대화 화면(모드 고르기)에서 쓴다.
+ * onNew: '새로 시작'을 누른 뒤 (남은 대화는 리포트로 마무리된다)
+ */
+export function resumeCard(p, { onNew }) {
+  const when = p.today ? "오늘" : p.date_label;
+  const meta = [`내 말 ${p.turns}번`, p.minutes ? `${p.minutes}분` : null].filter(Boolean).join(" · ");
+  const resumeBtn = h("button", { class: "btn brand pill", text: "이어서 하기", onclick: () => resumeChat() });
+  const newBtn = h("button", { class: "btn outline pill", text: "새로 시작", onclick: async () => {
+    newBtn.disabled = true;
+    resumeBtn.disabled = true;
+    await call("drop_pending");
+    toast("지난 대화는 지금까지 한 만큼 리포트에 저장해요", { ok: true });
+    onNew();
+  } });
+  return h("section", { class: "resume-card", "aria-label": "끝내지 않은 지난 대화" },
+    h("div", { class: "resume-eyebrow", text: "끝내지 않은 대화가 있어요" }),
+    h("div", { class: "resume-title" }, h("b", { text: `${when} · ${p.mode_label}` }),
+      p.topic ? h("span", { class: "resume-topic", text: p.topic }) : null),
+    p.last ? h("div", { class: "resume-last en", text: `“${p.last}”` }) : null,
+    h("div", { class: "resume-meta", text: meta }),
+    h("div", { class: "resume-actions" }, resumeBtn, newBtn));
 }
 
 /**
@@ -643,13 +701,20 @@ function renderPicker(root, voice = false) {
   document.addEventListener("keydown", onKey);
 
   const intro = h("p", {}, "모드를 고르면 AI가 먼저 말을 걸어요. 고르지 않고 입력하면 ", h("b", { text: "일상 대화" }), "로 시작해요");
+  const resumeHost = h("div", { class: "resume-host" });
   root.append(h("div", { class: "screen fill" },
     h("div", { class: "chat-head" }, h("h1", { class: "title", text: "대화" }), h("span", { class: "spacer" }), time),
+    resumeHost,
     h("div", { class: "chat-intro" }, h("h2", { text: "어떤 모드로 이야기할까요?" }), intro),
     alert, popHost, comp.el));
 
   const mine = { input: comp.input, sendBtn: comp.sendBtn, mic: comp.mic, time, alert, alertJob: null, mode: "daily" };
   ui = mine;
+  call("resume_info").then((r) => {   // 끝내지 않은 지난 대화: 이어서 할지 묻는다 (모드를 고르거나 입력하면 새로 시작)
+    if (ui !== mine || !r.pending) return;
+    setOpen(false);   // 카드에 먼저 눈이 가도록 모드 창은 접어 둔다 (모드 버튼으로 다시 연다)
+    fill(resumeHost, resumeCard(r.pending, { onNew: () => { fill(resumeHost); setOpen(true); comp.input.focus(); } }));
+  });
   call("modes").then((data) => {
     if (ui !== mine) return;
     st.goal = data.goal;
@@ -664,7 +729,7 @@ function renderPicker(root, voice = false) {
       fill(intro, "저장한 커스텀 페르소나는 모드 목록 아래쪽에 모여 있어요. 입력하면 ", h("b", { text: fresh.label }), "로 시작해요");
     }
     drawTime();
-    fill(popHost, modePopover(data, () => setOpen(false), { current }));
+    fill(popHost, modePopover(data, () => setOpen(false), { current, onPick: (id) => startChat(id, { ask: false }) }));
   });
   drawControls();
   if (voice && comp.mic) {   // 홈의 '음성으로 대화하기': 마이크 버튼으로 안내
@@ -738,6 +803,11 @@ export function render(root, ctx = {}) {
   const mine = { input: comp.input, sendBtn: comp.sendBtn, endBtn: promo ? null : endBtn, mic: comp.mic, list, pending,
     scroll, time, alert, alertJob: null, promo };
   ui = mine;
+  if (st.chat.prior && st.chat.prior.length) {   // 다른 날 남겨 둔 대화를 이어 가는 중
+    list.append(h("div", { class: "prior-label", text: `${st.chat.prior_date} 대화` }));
+    st.chat.prior.forEach((m) => appendMessage(m)?.classList.add("prior"));
+    list.append(h("div", { class: "prior-label now", text: "오늘 이어서" }));
+  }
   st.chat.messages.forEach((m) => appendMessage(m));
   const detach = attachMiniDict(scroll, { onSpeak: st.speech ? speak : null, onSaved: loadTerms, go: goTo });
   loadTerms();
