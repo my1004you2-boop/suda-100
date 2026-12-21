@@ -17,3 +17,6 @@ analysis/out/
 analysis/mistake_map.csv
 analysis/stt_flags.csv
 analysis/audit.csv
+
+# 벤치마킹 캡처 (타사 로고·인물 사진 포함, 공개 저장소에 올리지 않음)
+docs/image/벤치마킹/
